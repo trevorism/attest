@@ -28,11 +28,14 @@ class OracleService {
             "Sign this CBOR with the publisher wallet and submit it to the network; the service never holds a key"
 
     private final UtxoResolver resolver
+    private final ContributorRegistry contributors
     private final String configuredPublisher
 
     OracleService(UtxoResolver resolver,
+                  ContributorRegistry contributors,
                   @Value('${cardano.publisher.key-hash:}') String configuredPublisher) {
         this.resolver = resolver
+        this.contributors = contributors
         this.configuredPublisher = configuredPublisher
     }
 
@@ -51,7 +54,7 @@ class OracleService {
         FeedBootstrapContext context = new FeedBootstrapContext(
                 publisherAddress: request.publisherAddress,
                 fundingUtxos: funding(network, request.fundingUtxos, request.publisherAddress),
-                payload: request.payload,
+                payload: payableTo(request.contributorId, request.payload, network),
                 oracleLovelace: request.oracleLovelace)
         return unsigned(builder.prepareFeedBootstrap(request.network, context), request.network)
     }
@@ -61,15 +64,28 @@ class OracleService {
         OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
         ValidityWindow window = ValidityWindow.around(network, now(), observedAt(request.payload))
         Utxo oracleUtxo = resolver.resolve(network, "oracle", request.oracleUtxo)
+        AttestationPayload payload = payableTo(request.contributorId, request.payload, network)
 
         OracleUpdateContext context = new OracleUpdateContext(
                 oracleUtxo: oracleUtxo,
                 publisherAddress: request.publisherAddress,
                 fundingUtxos: funding(network, request.fundingUtxos, request.publisherAddress),
-                payload: request.payload,
+                payload: payload,
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
         return unsigned(builder.prepareUpdate(request.network, context), request.network)
+    }
+
+    private AttestationPayload payableTo(String contributorId, AttestationPayload payload, Network network) {
+        if (payload.payeeAddress) {
+            throw new IllegalArgumentException("An attestation names its payee by contributorId, not by address, " +
+                    "so that only registered contributors can be paid")
+        }
+        String address = contributors.cardanoAddressOf(contributorId)
+        CardanoNetwork.requireAddressOn("payee", address, network)
+        return new AttestationPayload(feedId: payload.feedId, subjectHex: payload.subjectHex,
+                result: payload.result, payeeAddress: address, observedAt: payload.observedAt,
+                nonceHex: payload.nonceHex)
     }
 
     UnsignedTransaction prepareRetire(RetireRequest request) {

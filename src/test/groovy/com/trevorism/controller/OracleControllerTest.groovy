@@ -9,6 +9,7 @@ import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.OracleService
+import com.trevorism.service.OracleServiceTest
 import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
 import io.micronaut.http.HttpRequest
@@ -25,7 +26,7 @@ class OracleControllerTest {
 
     static class StubService extends OracleService {
         StubService() {
-            super(new UtxoResolver(), PUBLISHER_KEY_HASH)
+            super(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH)
         }
 
         @Override
@@ -46,7 +47,7 @@ class OracleControllerTest {
 
     static class StubSubmitter extends TransactionSubmitter {
         StubSubmitter() {
-            super(new OracleService(new UtxoResolver(), PUBLISHER_KEY_HASH))
+            super(new OracleService(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH))
         }
 
         @Override

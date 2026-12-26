@@ -18,6 +18,8 @@ class PublishRequest {
     UtxoReference oracleUtxo
     @Schema(description = "Publisher inputs that cover the fee, so the feed's min-ada is not drawn down; left out, the service picks them from the publisher address")
     List<UtxoReference> fundingUtxos
-    @Schema(description = "The attestation to publish; its sequence is taken from the output being spent")
+    @Schema(description = "External identity of the contributor the reward is for; its registered cardano address becomes the attestation's payee", example = "github:trevorism")
+    String contributorId
+    @Schema(description = "The attestation to publish; its sequence is taken from the output being spent, and its payee from the contributor registry")
     AttestationPayload payload
 }
