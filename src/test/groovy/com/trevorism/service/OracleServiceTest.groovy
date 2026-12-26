@@ -395,6 +395,35 @@ class OracleServiceTest {
     }
 
     @Test
+    void anUnregisteredContributorIsRefusedBeforeAnythingIsLookedUpOnChain() {
+        TestService service = new TestService(new StubResolver())
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.preparePublish(new PublishRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: "github:stranger",
+                    oracleUtxo: reference("aa".repeat(32)),
+                    payload: payload()))
+        }
+        assertTrue(thrown.message.contains("No vendor is registered as github:stranger"), thrown.message)
+    }
+
+    @Test
+    void bootstrapRefusesAnUnregisteredContributorBeforeSelectingFunding() {
+        TestService service = new TestService(new StubResolver())
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareBootstrap(new BootstrapRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: "github:stranger",
+                    payload: payload()))
+        }
+        assertTrue(thrown.message.contains("No vendor is registered as github:stranger"), thrown.message)
+    }
+
+    @Test
     void anUnknownNetworkIsRefused() {
         TestService service = new TestService(new StubResolver())
 

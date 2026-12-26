@@ -50,11 +50,12 @@ class OracleService {
         Network network = CardanoNetwork.resolve(request.network)
         OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
         ValidityWindow.requireObservable(now(), observedAt(request.payload))
+        AttestationPayload payload = payableTo(request.contributorId, request.payload, network)
 
         FeedBootstrapContext context = new FeedBootstrapContext(
                 publisherAddress: request.publisherAddress,
                 fundingUtxos: funding(network, request.fundingUtxos, request.publisherAddress),
-                payload: payableTo(request.contributorId, request.payload, network),
+                payload: payload,
                 oracleLovelace: request.oracleLovelace)
         return unsigned(builder.prepareFeedBootstrap(request.network, context), request.network)
     }
@@ -63,8 +64,8 @@ class OracleService {
         Network network = CardanoNetwork.resolve(request.network)
         OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
         ValidityWindow window = ValidityWindow.around(network, now(), observedAt(request.payload))
-        Utxo oracleUtxo = resolver.resolve(network, "oracle", request.oracleUtxo)
         AttestationPayload payload = payableTo(request.contributorId, request.payload, network)
+        Utxo oracleUtxo = resolver.resolve(network, "oracle", request.oracleUtxo)
 
         OracleUpdateContext context = new OracleUpdateContext(
                 oracleUtxo: oracleUtxo,
