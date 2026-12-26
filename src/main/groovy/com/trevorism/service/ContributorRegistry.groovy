@@ -24,16 +24,23 @@ class ContributorRegistry {
         this.billingUrl = billingUrl
     }
 
-    String cardanoAddressOf(String contributorId) {
+    String cardanoAddressOf(String contributorId, String networkName) {
         if (!contributorId?.trim()) {
             throw new IllegalArgumentException("A contributorId is required so the payee can be looked up")
         }
         String trimmed = contributorId.trim()
-        return addressIn(ask(trimmed), trimmed)
+        return addressIn(ask(trimmed, providerFor(networkName)), trimmed)
     }
 
-    private String ask(String contributorId) {
-        String url = "${billingUrl}/api/payout-address?externalId=${encode(contributorId)}&provider=${CARDANO}"
+    static String providerFor(String networkName) {
+        if (!networkName?.trim()) {
+            throw new IllegalArgumentException("A network is required to know which payout address to ask for")
+        }
+        return "${CARDANO}-${networkName.trim().toLowerCase()}"
+    }
+
+    private String ask(String contributorId, String provider) {
+        String url = "${billingUrl}/api/payout-address?externalId=${encode(contributorId)}&provider=${provider}"
         try {
             return httpClient.get(url)
         } catch (Exception e) {
@@ -73,7 +80,7 @@ class ContributorRegistry {
     private String addressIn(String body, String contributorId) {
         String address = parse(body, contributorId)["address"]
         if (!address?.trim()) {
-            throw new IllegalArgumentException("The contributor registry has no cardano address for ${contributorId}")
+            throw new IllegalArgumentException("The contributor registry has no address for ${contributorId}")
         }
         return address.trim()
     }
