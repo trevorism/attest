@@ -10,15 +10,15 @@ def pingContent
 
 Given(/the attest application is alive/) { ->
     try {
-        new URL("${baseUrl}/api/ping").text
+        new URL("${baseUrl}/ping").text
     } catch (Exception ignored) {
         Thread.sleep(10000)
-        new URL("${baseUrl}/api/ping").text
+        new URL("${baseUrl}/ping").text
     }
 }
 
 When(/I navigate to the context root/) { ->
-    contextRootContent = new URL("${baseUrl}/api").text
+    contextRootContent = new URL(baseUrl).text
 }
 
 Then(/a link to the help page is displayed/) { ->
@@ -27,7 +27,7 @@ Then(/a link to the help page is displayed/) { ->
 }
 
 When(/I ping the application/) { ->
-    pingContent = new URL("${baseUrl}/api/ping").text
+    pingContent = new URL("${baseUrl}/ping").text
 }
 
 Then(/pong is returned, to indicate the service is alive/) { ->
