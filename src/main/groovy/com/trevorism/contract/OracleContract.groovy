@@ -31,6 +31,10 @@ class OracleContract {
         this.publisherKeyHash = publisherKeyHash
     }
 
+    String getPublisherKeyHash() {
+        return publisherKeyHash
+    }
+
     @Memoized
     PlutusScript getFeedPolicyScript() {
         return applyParameters(MINT_TITLE, [HexUtil.decodeHexString(publisherKeyHash)])
