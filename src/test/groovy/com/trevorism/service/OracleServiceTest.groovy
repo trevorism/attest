@@ -97,6 +97,7 @@ class OracleServiceTest {
 
     static class StubResolver extends UtxoResolver {
         Map<String, Utxo> known = [:]
+        List<Utxo> selectable = []
 
         @Override
         Utxo resolve(Network network, String role, UtxoReference reference) {
@@ -105,6 +106,14 @@ class OracleServiceTest {
                 throw new IllegalArgumentException("No such ${role} utxo on this network: ${reference?.describe()}")
             }
             return found
+        }
+
+        @Override
+        List<Utxo> selectFunding(Network network, String address, BigInteger target = FUNDING_TARGET_LOVELACE) {
+            if (!selectable) {
+                throw new IllegalArgumentException("This address cannot cover the fee and collateral: ${address}")
+            }
+            return selectable
         }
     }
 
@@ -245,6 +254,36 @@ class OracleServiceTest {
         assertEquals("retirecbor", unsigned.cborHex)
         assertEquals(oracleUtxo().txHash, service.builder.retire.oracleUtxo.txHash)
         assertEquals(1, service.builder.retire.fundingUtxos.size())
+    }
+
+    @Test
+    void aPublishWithNoFundingNamedPicksOutputsFromThePublisherAddress() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): oracleUtxo()])
+        resolver.selectable = [fundingUtxo()]
+        TestService service = new TestService(resolver)
+
+        service.preparePublish(new PublishRequest(
+                network: "preprod",
+                publisherAddress: PUBLISHER_ADDRESS,
+                oracleUtxo: reference("aa".repeat(32)),
+                payload: payload()))
+
+        assertEquals(1, service.builder.update.fundingUtxos.size())
+        assertEquals(fundingUtxo().txHash, service.builder.update.fundingUtxos[0].txHash)
+    }
+
+    @Test
+    void aPublisherWithNothingToSpendIsRefused() {
+        TestService service = new TestService(resolverWith([("aa".repeat(32)): oracleUtxo()]))
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.preparePublish(new PublishRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    oracleUtxo: reference("aa".repeat(32)),
+                    payload: payload()))
+        }
+        assertTrue(thrown.message.contains("cannot cover the fee"), thrown.message)
     }
 
     @Test

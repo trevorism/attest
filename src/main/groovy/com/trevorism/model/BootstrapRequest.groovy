@@ -14,7 +14,7 @@ class BootstrapRequest {
     String publisherKeyHash
     @Schema(description = "The publisher's own wallet address, which must pay to that key hash")
     String publisherAddress
-    @Schema(description = "Publisher inputs that cover the fee and the feed's min-ada")
+    @Schema(description = "Publisher inputs that cover the fee and the feed's min-ada; left out, the service picks them from the publisher address")
     List<UtxoReference> fundingUtxos
     @Schema(description = "The first attestation on the feed; its feed id becomes the token name")
     AttestationPayload payload

@@ -15,6 +15,6 @@ class RetireRequest {
     String publisherAddress
     @Schema(description = "The feed's current output; its token is burned and its min-ada returned")
     UtxoReference oracleUtxo
-    @Schema(description = "Publisher inputs that cover the fee")
+    @Schema(description = "Publisher inputs that cover the fee; left out, the service picks them from the publisher address")
     List<UtxoReference> fundingUtxos
 }
