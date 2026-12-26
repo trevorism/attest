@@ -1,0 +1,256 @@
+package com.trevorism.service
+
+import com.bloxbean.cardano.client.api.model.Amount
+import com.bloxbean.cardano.client.api.model.Utxo
+import com.bloxbean.cardano.client.common.model.Network
+import com.bloxbean.cardano.client.common.model.Networks
+import com.bloxbean.cardano.client.util.HexUtil
+import com.trevorism.contract.AttestationDatumCodec
+import com.trevorism.contract.AttestationPayload
+import com.trevorism.contract.FeedBootstrapContext
+import com.trevorism.contract.OracleContract
+import com.trevorism.contract.OracleRetireContext
+import com.trevorism.contract.OracleTransactionBuilder
+import com.trevorism.contract.OracleUpdateContext
+import com.trevorism.model.BootstrapRequest
+import com.trevorism.model.OracleScript
+import com.trevorism.model.PublishRequest
+import com.trevorism.model.RetireRequest
+import com.trevorism.model.UnsignedTransaction
+import com.trevorism.model.UtxoReference
+import org.junit.jupiter.api.Test
+
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
+class OracleServiceTest {
+
+    static final String PUBLISHER_KEY_HASH = "9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e"
+    static final String OTHER_PUBLISHER = "32c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dc"
+    static final String PUBLISHER_ADDRESS =
+            "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp"
+    static final String FEED_ID = "testsuite:acceptance"
+    static final long NOW = 1767139200000L
+
+    static AttestationPayload payload(long observedAt = NOW) {
+        return new AttestationPayload(
+                feedId: FEED_ID,
+                subjectHex: "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
+                result: "pass",
+                payeeAddress: PUBLISHER_ADDRESS,
+                observedAt: observedAt,
+                nonceHex: "0102030405060708")
+    }
+
+    static Utxo oracleUtxo() {
+        return Utxo.builder()
+                .txHash("aa".repeat(32))
+                .outputIndex(0)
+                .address(new OracleContract(PUBLISHER_KEY_HASH).oracleAddress(Networks.preprod()))
+                .amount([Amount.lovelace(BigInteger.valueOf(2_000_000L))])
+                .inlineDatum(HexUtil.encodeHexString(
+                        AttestationDatumCodec.serialize(AttestationDatumCodec.forPayload(payload(), 1L))))
+                .build()
+    }
+
+    static Utxo fundingUtxo() {
+        return Utxo.builder()
+                .txHash("cc".repeat(32))
+                .outputIndex(0)
+                .address(PUBLISHER_ADDRESS)
+                .amount([Amount.lovelace(BigInteger.valueOf(100_000_000L))])
+                .build()
+    }
+
+    static UtxoReference reference(String txHash) {
+        return new UtxoReference(txHash: txHash, outputIndex: 0)
+    }
+
+    static class RecordingBuilder extends OracleTransactionBuilder {
+        FeedBootstrapContext bootstrap
+        OracleUpdateContext update
+        OracleRetireContext retire
+
+        RecordingBuilder(OracleContract contract) {
+            super(contract)
+        }
+
+        @Override
+        String prepareFeedBootstrap(String network, FeedBootstrapContext context) {
+            this.bootstrap = context
+            return "bootstrapcbor"
+        }
+
+        @Override
+        String prepareUpdate(String network, OracleUpdateContext context) {
+            this.update = context
+            return "updatecbor"
+        }
+
+        @Override
+        String prepareRetire(String network, OracleRetireContext context) {
+            this.retire = context
+            return "retirecbor"
+        }
+    }
+
+    static class StubResolver extends UtxoResolver {
+        Map<String, Utxo> known = [:]
+
+        @Override
+        Utxo resolve(Network network, String role, UtxoReference reference) {
+            Utxo found = known[reference?.txHash]
+            if (!found) {
+                throw new IllegalArgumentException("No such ${role} utxo on this network: ${reference?.describe()}")
+            }
+            return found
+        }
+    }
+
+    static class TestService extends OracleService {
+        RecordingBuilder builder
+
+        TestService(UtxoResolver resolver, String configuredPublisher = PUBLISHER_KEY_HASH) {
+            super(resolver, configuredPublisher)
+        }
+
+        @Override
+        protected OracleTransactionBuilder builderFor(String publisherKeyHash) {
+            builder = new RecordingBuilder(contractFor(publisherKeyHash))
+            return builder
+        }
+
+        @Override
+        protected long now() {
+            return NOW
+        }
+    }
+
+    static StubResolver resolverWith(Map<String, Utxo> utxos) {
+        StubResolver resolver = new StubResolver()
+        resolver.known = utxos
+        return resolver
+    }
+
+    @Test
+    void describeFallsBackToTheConfiguredPublisher() {
+        OracleScript script = new TestService(new StubResolver()).describe("preprod", null)
+
+        assertEquals(PUBLISHER_KEY_HASH, script.publisherKeyHash)
+        assertEquals(new OracleContract(PUBLISHER_KEY_HASH).feedPolicyId, script.feedPolicyId)
+        assertTrue(script.oracleAddress.startsWith("addr_test1"))
+    }
+
+    @Test
+    void describeHonoursAPublisherNamedInTheRequest() {
+        OracleScript script = new TestService(new StubResolver()).describe("preprod", OTHER_PUBLISHER)
+
+        assertEquals(OTHER_PUBLISHER, script.publisherKeyHash)
+        assertTrue(script.feedPolicyId != new OracleContract(PUBLISHER_KEY_HASH).feedPolicyId)
+    }
+
+    @Test
+    void withNoPublisherAnywhereTheRequestIsRefusedWithAnExplanation() {
+        OracleService service = new TestService(new StubResolver(), "")
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.describe("preprod", null)
+        }
+        assertTrue(thrown.message.contains("no publisher configured"), thrown.message)
+    }
+
+    @Test
+    void bootstrapResolvesItsFundingAndPassesThePayloadThrough() {
+        TestService service = new TestService(resolverWith([("cc".repeat(32)): fundingUtxo()]))
+
+        UnsignedTransaction unsigned = service.prepareBootstrap(new BootstrapRequest(
+                network: "preprod",
+                publisherAddress: PUBLISHER_ADDRESS,
+                fundingUtxos: [reference("cc".repeat(32))],
+                payload: payload()))
+
+        assertEquals("bootstrapcbor", unsigned.cborHex)
+        assertEquals(1, service.builder.bootstrap.fundingUtxos.size())
+        assertEquals(FEED_ID, service.builder.bootstrap.payload.feedId)
+    }
+
+    @Test
+    void bootstrapRefusesAnObservationFromTheFuture() {
+        TestService service = new TestService(resolverWith([("cc".repeat(32)): fundingUtxo()]))
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareBootstrap(new BootstrapRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    fundingUtxos: [reference("cc".repeat(32))],
+                    payload: payload(NOW + 3_600_000L)))
+        }
+    }
+
+    @Test
+    void bootstrapRefusesARequestWithNoPayload() {
+        TestService service = new TestService(resolverWith([("cc".repeat(32)): fundingUtxo()]))
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareBootstrap(new BootstrapRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    fundingUtxos: [reference("cc".repeat(32))]))
+        }
+    }
+
+    @Test
+    void publishBuildsAWindowThatContainsTheObservation() {
+        TestService service = new TestService(
+                resolverWith([("aa".repeat(32)): oracleUtxo(), ("cc".repeat(32)): fundingUtxo()]))
+
+        UnsignedTransaction unsigned = service.preparePublish(new PublishRequest(
+                network: "preprod",
+                publisherAddress: PUBLISHER_ADDRESS,
+                oracleUtxo: reference("aa".repeat(32)),
+                fundingUtxos: [reference("cc".repeat(32))],
+                payload: payload(NOW - 300_000L)))
+
+        assertEquals("updatecbor", unsigned.cborHex)
+        assertEquals(ValidityWindow.around(Networks.preprod(), NOW, NOW - 300_000L).fromSlot,
+                service.builder.update.validFromSlot)
+    }
+
+    @Test
+    void publishAgainstAnUnknownOutputIsRefused() {
+        TestService service = new TestService(resolverWith([("cc".repeat(32)): fundingUtxo()]))
+
+        assertThrows(IllegalArgumentException) {
+            service.preparePublish(new PublishRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    oracleUtxo: reference("aa".repeat(32)),
+                    fundingUtxos: [reference("cc".repeat(32))],
+                    payload: payload()))
+        }
+    }
+
+    @Test
+    void retireResolvesTheFeedOutputAndItsFunding() {
+        TestService service = new TestService(
+                resolverWith([("aa".repeat(32)): oracleUtxo(), ("cc".repeat(32)): fundingUtxo()]))
+
+        UnsignedTransaction unsigned = service.prepareRetire(new RetireRequest(
+                network: "preprod",
+                publisherAddress: PUBLISHER_ADDRESS,
+                oracleUtxo: reference("aa".repeat(32)),
+                fundingUtxos: [reference("cc".repeat(32))]))
+
+        assertEquals("retirecbor", unsigned.cborHex)
+        assertEquals(oracleUtxo().txHash, service.builder.retire.oracleUtxo.txHash)
+        assertEquals(1, service.builder.retire.fundingUtxos.size())
+    }
+
+    @Test
+    void anUnknownNetworkIsRefused() {
+        TestService service = new TestService(new StubResolver())
+
+        assertThrows(IllegalArgumentException) { service.describe("testnet-3", null) }
+    }
+}

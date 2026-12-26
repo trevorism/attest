@@ -8,10 +8,8 @@ import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.backend.api.BackendService
 import com.bloxbean.cardano.client.backend.api.DefaultUtxoSupplier
-import com.bloxbean.cardano.client.backend.koios.Constants
 import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.common.model.Network
-import com.bloxbean.cardano.client.common.model.Networks
 import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.quicktx.ScriptTx
 import com.bloxbean.cardano.client.transaction.spec.Asset
@@ -19,7 +17,6 @@ import com.bloxbean.cardano.client.transaction.spec.Transaction
 import com.bloxbean.cardano.client.util.HexUtil
 import groovy.transform.TypeChecked
 import scalus.bloxbean.ScalusTransactionEvaluator
-import scalus.cardano.ledger.SlotConfig
 
 import java.nio.charset.StandardCharsets
 
@@ -37,7 +34,7 @@ class OracleTransactionBuilder {
     }
 
     String prepareFeedBootstrap(String networkName, FeedBootstrapContext context) {
-        Network network = resolveNetwork(networkName)
+        Network network = CardanoNetwork.resolve(networkName)
         requirePublisherAddress(context.publisherAddress, network)
         requireFunding(context.fundingUtxos)
         AttestationDatum datum = AttestationDatumCodec.forPayload(context.payload, FIRST_SEQUENCE)
@@ -56,7 +53,7 @@ class OracleTransactionBuilder {
     }
 
     String prepareUpdate(String networkName, OracleUpdateContext context) {
-        Network network = resolveNetwork(networkName)
+        Network network = CardanoNetwork.resolve(networkName)
         requirePublisherAddress(context.publisherAddress, network)
         requireFunding(context.fundingUtxos)
 
@@ -82,7 +79,7 @@ class OracleTransactionBuilder {
     }
 
     String prepareRetire(String networkName, OracleRetireContext context) {
-        Network network = resolveNetwork(networkName)
+        Network network = CardanoNetwork.resolve(networkName)
         requirePublisherAddress(context.publisherAddress, network)
         requireFunding(context.fundingUtxos)
 
@@ -128,7 +125,7 @@ class OracleTransactionBuilder {
     }
 
     void requirePublisherAddress(String address, Network network) {
-        requireMatchingNetwork(address, network)
+        CardanoNetwork.requireAddressOn("publisher", address, network)
         String credential = HexUtil.encodeHexString(new Address(address).paymentCredential
                 .orElseThrow { new IllegalArgumentException("The publisher address has no payment credential: ${address}") }
                 .bytes)
@@ -187,28 +184,6 @@ class OracleTransactionBuilder {
         return lovelace.quantity
     }
 
-    static Network resolveNetwork(String networkName) {
-        switch (networkName?.toLowerCase()) {
-            case "mainnet": return Networks.mainnet()
-            case "preview": return Networks.preview()
-            case "preprod": return Networks.preprod()
-            default: throw new IllegalArgumentException("Unknown Cardano network: ${networkName}")
-        }
-    }
-
-    static void requireMatchingNetwork(String address, Network network) {
-        if (!address) {
-            throw new IllegalArgumentException("A publisher address is required")
-        }
-        boolean mainnet = network.networkId == Networks.mainnet().networkId
-        if (mainnet && !address.startsWith("addr1")) {
-            throw new IllegalArgumentException("Expected a mainnet address (addr1...) but got: ${address}")
-        }
-        if (!mainnet && !address.startsWith("addr_test")) {
-            throw new IllegalArgumentException("Expected a testnet address (addr_test...) but got: ${address}")
-        }
-    }
-
     protected QuickTxBuilder quickTxBuilder(Network network) {
         return new QuickTxBuilder(backendService(network))
     }
@@ -216,26 +191,12 @@ class OracleTransactionBuilder {
     protected TransactionEvaluator evaluator(Network network) {
         BackendService backend = backendService(network)
         return new ScalusTransactionEvaluator(
-                slotConfig(network),
+                CardanoNetwork.slotConfig(network),
                 backend.getEpochService().getProtocolParameters().getValue(),
                 new DefaultUtxoSupplier(backend.getUtxoService()))
     }
 
-    protected static SlotConfig slotConfig(Network network) {
-        if (network.networkId == Networks.mainnet().networkId) {
-            return SlotConfig.mainnet()
-        }
-        return network.protocolMagic == Networks.preview().protocolMagic ? SlotConfig.preview() : SlotConfig.preprod()
-    }
-
     protected BackendService backendService(Network network) {
-        return new KoiosBackendService(koiosUrl(network))
-    }
-
-    private static String koiosUrl(Network network) {
-        if (network.networkId == Networks.mainnet().networkId) {
-            return Constants.KOIOS_MAINNET_URL
-        }
-        return network.protocolMagic == Networks.preview().protocolMagic ? Constants.KOIOS_PREVIEW_URL : Constants.KOIOS_PREPROD_URL
+        return new KoiosBackendService(CardanoNetwork.koiosUrl(network))
     }
 }

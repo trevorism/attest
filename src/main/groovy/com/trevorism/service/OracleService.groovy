@@ -1,0 +1,117 @@
+package com.trevorism.service
+
+import com.bloxbean.cardano.client.api.model.Utxo
+import com.bloxbean.cardano.client.common.model.Network
+import com.trevorism.contract.AttestationPayload
+import com.trevorism.contract.CardanoNetwork
+import com.trevorism.contract.FeedBootstrapContext
+import com.trevorism.contract.OracleContract
+import com.trevorism.contract.OracleRetireContext
+import com.trevorism.contract.OracleTransactionBuilder
+import com.trevorism.contract.OracleUpdateContext
+import com.trevorism.model.BootstrapRequest
+import com.trevorism.model.OracleScript
+import com.trevorism.model.PublishRequest
+import com.trevorism.model.RetireRequest
+import com.trevorism.model.UnsignedTransaction
+import groovy.transform.Memoized
+import groovy.transform.TypeChecked
+import io.micronaut.context.annotation.Value
+import jakarta.inject.Singleton
+
+@Singleton
+@TypeChecked
+class OracleService {
+
+    static final String SIGN_AND_SUBMIT =
+            "Sign this CBOR with the publisher wallet and submit it to the network; the service never holds a key"
+
+    private final UtxoResolver resolver
+    private final String configuredPublisher
+
+    OracleService(UtxoResolver resolver,
+                  @Value('${cardano.publisher.key-hash:}') String configuredPublisher) {
+        this.resolver = resolver
+        this.configuredPublisher = configuredPublisher
+    }
+
+    OracleScript describe(String networkName, String publisherKeyHash) {
+        Network network = CardanoNetwork.resolve(networkName)
+        OracleContract contract = contractFor(publisherKeyHash)
+        return new OracleScript(networkName, contract.publisherKeyHash, contract.oracleAddress(network),
+                contract.oracleScriptHash, contract.feedPolicyId)
+    }
+
+    UnsignedTransaction prepareBootstrap(BootstrapRequest request) {
+        Network network = CardanoNetwork.resolve(request.network)
+        OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
+        ValidityWindow.requireObservable(now(), observedAt(request.payload))
+
+        FeedBootstrapContext context = new FeedBootstrapContext(
+                publisherAddress: request.publisherAddress,
+                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
+                payload: request.payload,
+                oracleLovelace: request.oracleLovelace)
+        return unsigned(builder.prepareFeedBootstrap(request.network, context), request.network)
+    }
+
+    UnsignedTransaction preparePublish(PublishRequest request) {
+        Network network = CardanoNetwork.resolve(request.network)
+        OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
+        ValidityWindow window = ValidityWindow.around(network, now(), observedAt(request.payload))
+        Utxo oracleUtxo = resolver.resolve(network, "oracle", request.oracleUtxo)
+
+        OracleUpdateContext context = new OracleUpdateContext(
+                oracleUtxo: oracleUtxo,
+                publisherAddress: request.publisherAddress,
+                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
+                payload: request.payload,
+                validFromSlot: window.fromSlot,
+                validToSlot: window.toSlot)
+        return unsigned(builder.prepareUpdate(request.network, context), request.network)
+    }
+
+    UnsignedTransaction prepareRetire(RetireRequest request) {
+        Network network = CardanoNetwork.resolve(request.network)
+        OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
+
+        OracleRetireContext context = new OracleRetireContext(
+                oracleUtxo: resolver.resolve(network, "oracle", request.oracleUtxo),
+                publisherAddress: request.publisherAddress,
+                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos))
+        return unsigned(builder.prepareRetire(request.network, context), request.network)
+    }
+
+    private static long observedAt(AttestationPayload payload) {
+        if (!payload) {
+            throw new IllegalArgumentException("An attestation payload is required")
+        }
+        return payload.observedAt
+    }
+
+    String publisherOrDefault(String publisherKeyHash) {
+        String resolved = publisherKeyHash ?: configuredPublisher
+        if (!resolved) {
+            throw new IllegalArgumentException(
+                    "This deployment has no publisher configured, so every request must name the publisher key hash it is for")
+        }
+        return resolved
+    }
+
+    protected OracleTransactionBuilder builderFor(String publisherKeyHash) {
+        return new OracleTransactionBuilder(contractFor(publisherKeyHash))
+    }
+
+    @Memoized
+    protected OracleContract contractFor(String publisherKeyHash) {
+        return new OracleContract(publisherOrDefault(publisherKeyHash))
+    }
+
+    protected long now() {
+        return System.currentTimeMillis()
+    }
+
+    private static UnsignedTransaction unsigned(String cborHex, String network) {
+        return new UnsignedTransaction(cborHex, network, SIGN_AND_SUBMIT)
+    }
+}
