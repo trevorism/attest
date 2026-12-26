@@ -5,8 +5,11 @@ import com.trevorism.model.ErrorResponse
 import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
 import com.trevorism.model.RetireRequest
+import com.trevorism.model.SubmitRequest
+import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.OracleService
+import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
 import io.micronaut.http.HttpRequest
 import io.micronaut.http.HttpResponse
@@ -41,7 +44,18 @@ class OracleControllerTest {
         }
     }
 
-    private final OracleController controller = new OracleController(new StubService())
+    static class StubSubmitter extends TransactionSubmitter {
+        StubSubmitter() {
+            super(new OracleService(new UtxoResolver(), PUBLISHER_KEY_HASH))
+        }
+
+        @Override
+        SubmittedTransaction submit(SubmitRequest request) {
+            return new SubmittedTransaction("txid", request.network, true, null)
+        }
+    }
+
+    private final OracleController controller = new OracleController(new StubService(), new StubSubmitter())
 
     @Test
     void scriptReportsTheConfiguredPublishersOracle() {
@@ -65,6 +79,11 @@ class OracleControllerTest {
     @Test
     void retireReturnsCborToSign() {
         assertEquals("retirecbor", controller.retire(new RetireRequest(network: "preprod")).cborHex)
+    }
+
+    @Test
+    void submitReportsTheTransactionId() {
+        assertEquals("txid", controller.submit(new SubmitRequest(network: "preprod")).transactionId)
     }
 
     @Test
