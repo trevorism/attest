@@ -1,18 +1,19 @@
 package com.trevorism.service
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.trevorism.http.HeadersHttpResponse
+import com.trevorism.http.util.HttpResponseBodyException
 import com.trevorism.https.SecureHttpClient
 import io.micronaut.context.annotation.Value
 import jakarta.inject.Singleton
 
-import java.net.http.HttpTimeoutException
 import java.nio.charset.StandardCharsets
 
 @Singleton
 class ContributorRegistry {
 
     static final String CARDANO = "cardano"
+
+    private static final int MAX_CAUSE_DEPTH = 10
 
     private final SecureHttpClient httpClient
     private final String billingUrl
@@ -27,49 +28,68 @@ class ContributorRegistry {
         if (!contributorId?.trim()) {
             throw new IllegalArgumentException("A contributorId is required so the payee can be looked up")
         }
-        HeadersHttpResponse response = ask(contributorId.trim())
-        if (response.statusCode == 401 || response.statusCode == 403) {
-            throw new IllegalStateException("This deployment is not credentialed to read the contributor registry, " +
-                    "so it cannot resolve who to pay")
-        }
-        if (response.statusCode >= 400) {
-            throw new IllegalArgumentException(messageIn(response)
-                    ?: "No payout address is registered for ${contributorId.trim()}")
-        }
-        return addressIn(response, contributorId.trim())
+        String trimmed = contributorId.trim()
+        return addressIn(ask(trimmed), trimmed)
     }
 
-    private HeadersHttpResponse ask(String contributorId) {
+    private String ask(String contributorId) {
         String url = "${billingUrl}/api/payout-address?externalId=${encode(contributorId)}&provider=${CARDANO}"
         try {
-            return httpClient.get(url, [:])
-        } catch (HttpTimeoutException | IOException e) {
-            throw new IllegalStateException("Could not reach the contributor registry to resolve " +
-                    "${contributorId}: ${e.message}", e)
+            return httpClient.get(url)
+        } catch (Exception e) {
+            throw refusalFor(e, contributorId)
         }
     }
 
-    private String addressIn(HeadersHttpResponse response, String contributorId) {
-        Map resolved = parse(response, contributorId)
-        String address = resolved["address"]
+    private RuntimeException refusalFor(Exception e, String contributorId) {
+        HttpResponseBodyException refused = responseExceptionIn(e)
+        if (!refused) {
+            return new IllegalStateException("Could not reach the contributor registry to resolve " +
+                    "${contributorId}: ${e.message}", e)
+        }
+        if (refused.statusCode == 401 || refused.statusCode == 403) {
+            return new IllegalStateException("This deployment is not credentialed to read the contributor registry, " +
+                    "so it cannot resolve who to pay")
+        }
+        if (refused.statusCode >= 500) {
+            return new IllegalStateException("The contributor registry is not answering, so ${contributorId} " +
+                    "cannot be resolved right now")
+        }
+        return new IllegalArgumentException(messageIn(refused.responseBody)
+                ?: "No payout address is registered for ${contributorId}")
+    }
+
+    private static HttpResponseBodyException responseExceptionIn(Throwable thrown) {
+        Throwable candidate = thrown
+        for (int depth = 0; candidate && depth < MAX_CAUSE_DEPTH; depth++) {
+            if (candidate instanceof HttpResponseBodyException) {
+                return (HttpResponseBodyException) candidate
+            }
+            candidate = candidate.cause === candidate ? null : candidate.cause
+        }
+        return null
+    }
+
+    private String addressIn(String body, String contributorId) {
+        String address = parse(body, contributorId)["address"]
         if (!address?.trim()) {
             throw new IllegalArgumentException("The contributor registry has no cardano address for ${contributorId}")
         }
         return address.trim()
     }
 
-    private Map parse(HeadersHttpResponse response, String contributorId) {
+    private Map parse(String body, String contributorId) {
         try {
-            return objectMapper.readValue(response.value, Map)
+            return objectMapper.readValue(body, Map)
         } catch (Exception e) {
             throw new IllegalStateException("The contributor registry answered for ${contributorId} with something " +
                     "that is not a payout address", e)
         }
     }
 
-    private String messageIn(HeadersHttpResponse response) {
+    private String messageIn(String body) {
         try {
-            return objectMapper.readValue(response.value, Map)["message"]
+            return objectMapper.readValue(body, Map)["message"]
         } catch (Exception ignored) {
             return null
         }
