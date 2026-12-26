@@ -31,6 +31,7 @@ class OracleServiceTest {
     static final String PUBLISHER_ADDRESS =
             "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp"
     static final String FEED_ID = "testsuite:acceptance"
+    static final String CONTRIBUTOR = "github:trevorism"
     static final long NOW = 1767139200000L
 
     static AttestationPayload payload(long observedAt = NOW) {
@@ -38,9 +39,31 @@ class OracleServiceTest {
                 feedId: FEED_ID,
                 subjectHex: "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
                 result: "pass",
-                payeeAddress: PUBLISHER_ADDRESS,
                 observedAt: observedAt,
                 nonceHex: "0102030405060708")
+    }
+
+    static AttestationPayload attested(long observedAt = NOW) {
+        AttestationPayload resolved = payload(observedAt)
+        resolved.payeeAddress = PUBLISHER_ADDRESS
+        return resolved
+    }
+
+    static class StubRegistry extends ContributorRegistry {
+        Map<String, String> registered = [(CONTRIBUTOR): PUBLISHER_ADDRESS]
+
+        StubRegistry() {
+            super(null, null)
+        }
+
+        @Override
+        String cardanoAddressOf(String contributorId) {
+            String address = registered[contributorId]
+            if (!address) {
+                throw new IllegalArgumentException("No vendor is registered as ${contributorId}")
+            }
+            return address
+        }
     }
 
     static Utxo oracleUtxo() {
@@ -50,7 +73,7 @@ class OracleServiceTest {
                 .address(new OracleContract(PUBLISHER_KEY_HASH).oracleAddress(Networks.preprod()))
                 .amount([Amount.lovelace(BigInteger.valueOf(2_000_000L))])
                 .inlineDatum(HexUtil.encodeHexString(
-                        AttestationDatumCodec.serialize(AttestationDatumCodec.forPayload(payload(), 1L))))
+                        AttestationDatumCodec.serialize(AttestationDatumCodec.forPayload(attested(), 1L))))
                 .build()
     }
 
@@ -121,7 +144,7 @@ class OracleServiceTest {
         RecordingBuilder builder
 
         TestService(UtxoResolver resolver, String configuredPublisher = PUBLISHER_KEY_HASH) {
-            super(resolver, configuredPublisher)
+            super(resolver, new StubRegistry(), configuredPublisher)
         }
 
         @Override
@@ -176,6 +199,7 @@ class OracleServiceTest {
         UnsignedTransaction unsigned = service.prepareBootstrap(new BootstrapRequest(
                 network: "preprod",
                 publisherAddress: PUBLISHER_ADDRESS,
+                contributorId: CONTRIBUTOR,
                 fundingUtxos: [reference("cc".repeat(32))],
                 payload: payload()))
 
@@ -192,6 +216,7 @@ class OracleServiceTest {
             service.prepareBootstrap(new BootstrapRequest(
                     network: "preprod",
                     publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: CONTRIBUTOR,
                     fundingUtxos: [reference("cc".repeat(32))],
                     payload: payload(NOW + 3_600_000L)))
         }
@@ -217,6 +242,7 @@ class OracleServiceTest {
         UnsignedTransaction unsigned = service.preparePublish(new PublishRequest(
                 network: "preprod",
                 publisherAddress: PUBLISHER_ADDRESS,
+                contributorId: CONTRIBUTOR,
                 oracleUtxo: reference("aa".repeat(32)),
                 fundingUtxos: [reference("cc".repeat(32))],
                 payload: payload(NOW - 300_000L)))
@@ -234,6 +260,7 @@ class OracleServiceTest {
             service.preparePublish(new PublishRequest(
                     network: "preprod",
                     publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: CONTRIBUTOR,
                     oracleUtxo: reference("aa".repeat(32)),
                     fundingUtxos: [reference("cc".repeat(32))],
                     payload: payload()))
@@ -265,6 +292,7 @@ class OracleServiceTest {
         service.preparePublish(new PublishRequest(
                 network: "preprod",
                 publisherAddress: PUBLISHER_ADDRESS,
+                contributorId: CONTRIBUTOR,
                 oracleUtxo: reference("aa".repeat(32)),
                 payload: payload()))
 
@@ -280,10 +308,90 @@ class OracleServiceTest {
             service.preparePublish(new PublishRequest(
                     network: "preprod",
                     publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: CONTRIBUTOR,
                     oracleUtxo: reference("aa".repeat(32)),
                     payload: payload()))
         }
         assertTrue(thrown.message.contains("cannot cover the fee"), thrown.message)
+    }
+
+    @Test
+    void publishTakesThePayeeFromTheContributorRegistry() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): oracleUtxo()])
+        resolver.selectable = [fundingUtxo()]
+        TestService service = new TestService(resolver)
+
+        service.preparePublish(new PublishRequest(
+                network: "preprod",
+                publisherAddress: PUBLISHER_ADDRESS,
+                contributorId: CONTRIBUTOR,
+                oracleUtxo: reference("aa".repeat(32)),
+                payload: payload()))
+
+        assertEquals(PUBLISHER_ADDRESS, service.builder.update.payload.payeeAddress)
+    }
+
+    @Test
+    void bootstrapTakesThePayeeFromTheContributorRegistry() {
+        TestService service = new TestService(resolverWith([("cc".repeat(32)): fundingUtxo()]))
+
+        service.prepareBootstrap(new BootstrapRequest(
+                network: "preprod",
+                publisherAddress: PUBLISHER_ADDRESS,
+                contributorId: CONTRIBUTOR,
+                fundingUtxos: [reference("cc".repeat(32))],
+                payload: payload()))
+
+        assertEquals(PUBLISHER_ADDRESS, service.builder.bootstrap.payload.payeeAddress)
+    }
+
+    @Test
+    void anAttestationMayNotNameItsOwnPayeeAddress() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): oracleUtxo()])
+        resolver.selectable = [fundingUtxo()]
+        TestService service = new TestService(resolver)
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.preparePublish(new PublishRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: CONTRIBUTOR,
+                    oracleUtxo: reference("aa".repeat(32)),
+                    payload: attested()))
+        }
+        assertTrue(thrown.message.contains("names its payee by contributorId"), thrown.message)
+    }
+
+    @Test
+    void anUnregisteredContributorCannotBePaid() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): oracleUtxo()])
+        resolver.selectable = [fundingUtxo()]
+        TestService service = new TestService(resolver)
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.preparePublish(new PublishRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: "github:stranger",
+                    oracleUtxo: reference("aa".repeat(32)),
+                    payload: payload()))
+        }
+        assertTrue(thrown.message.contains("No vendor is registered as github:stranger"), thrown.message)
+    }
+
+    @Test
+    void aPublishWithNoContributorIsRefused() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): oracleUtxo()])
+        resolver.selectable = [fundingUtxo()]
+        TestService service = new TestService(resolver)
+
+        assertThrows(IllegalArgumentException) {
+            service.preparePublish(new PublishRequest(
+                    network: "preprod",
+                    publisherAddress: PUBLISHER_ADDRESS,
+                    oracleUtxo: reference("aa".repeat(32)),
+                    payload: payload()))
+        }
     }
 
     @Test

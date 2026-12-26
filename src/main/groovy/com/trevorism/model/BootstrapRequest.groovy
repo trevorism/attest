@@ -16,7 +16,9 @@ class BootstrapRequest {
     String publisherAddress
     @Schema(description = "Publisher inputs that cover the fee and the feed's min-ada; left out, the service picks them from the publisher address")
     List<UtxoReference> fundingUtxos
-    @Schema(description = "The first attestation on the feed; its feed id becomes the token name")
+    @Schema(description = "External identity of the contributor the reward is for; its registered cardano address becomes the attestation's payee", example = "github:trevorism")
+    String contributorId
+    @Schema(description = "The first attestation on the feed; its feed id becomes the token name, and its payee comes from the contributor registry")
     AttestationPayload payload
     @Schema(description = "Lovelace to park at the oracle address alongside the feed token")
     BigInteger oracleLovelace
