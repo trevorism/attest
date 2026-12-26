@@ -50,7 +50,7 @@ class OracleService {
         Network network = CardanoNetwork.resolve(request.network)
         OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
         ValidityWindow.requireObservable(now(), observedAt(request.payload))
-        AttestationPayload payload = payableTo(request.contributorId, request.payload, network)
+        AttestationPayload payload = payableTo(request.contributorId, request.payload, request.network)
 
         FeedBootstrapContext context = new FeedBootstrapContext(
                 publisherAddress: request.publisherAddress,
@@ -64,7 +64,7 @@ class OracleService {
         Network network = CardanoNetwork.resolve(request.network)
         OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
         ValidityWindow window = ValidityWindow.around(network, now(), observedAt(request.payload))
-        AttestationPayload payload = payableTo(request.contributorId, request.payload, network)
+        AttestationPayload payload = payableTo(request.contributorId, request.payload, request.network)
         Utxo oracleUtxo = resolver.resolve(network, "oracle", request.oracleUtxo)
 
         OracleUpdateContext context = new OracleUpdateContext(
@@ -77,13 +77,13 @@ class OracleService {
         return unsigned(builder.prepareUpdate(request.network, context), request.network)
     }
 
-    private AttestationPayload payableTo(String contributorId, AttestationPayload payload, Network network) {
+    private AttestationPayload payableTo(String contributorId, AttestationPayload payload, String networkName) {
         if (payload.payeeAddress) {
             throw new IllegalArgumentException("An attestation names its payee by contributorId, not by address, " +
                     "so that only registered contributors can be paid")
         }
-        String address = contributors.cardanoAddressOf(contributorId)
-        CardanoNetwork.requireAddressOn("payee", address, network)
+        String address = contributors.cardanoAddressOf(contributorId, networkName)
+        CardanoNetwork.requireAddressOn("payee", address, CardanoNetwork.resolve(networkName))
         return new AttestationPayload(feedId: payload.feedId, subjectHex: payload.subjectHex,
                 result: payload.result, payeeAddress: address, observedAt: payload.observedAt,
                 nonceHex: payload.nonceHex)

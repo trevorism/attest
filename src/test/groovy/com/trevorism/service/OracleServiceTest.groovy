@@ -56,8 +56,11 @@ class OracleServiceTest {
             super(null, null)
         }
 
+        List<String> askedFor = []
+
         @Override
-        String cardanoAddressOf(String contributorId) {
+        String cardanoAddressOf(String contributorId, String networkName) {
+            askedFor << ContributorRegistry.providerFor(networkName)
             String address = registered[contributorId]
             if (!address) {
                 throw new IllegalArgumentException("No vendor is registered as ${contributorId}")
@@ -142,9 +145,15 @@ class OracleServiceTest {
 
     static class TestService extends OracleService {
         RecordingBuilder builder
+        StubRegistry registry
 
         TestService(UtxoResolver resolver, String configuredPublisher = PUBLISHER_KEY_HASH) {
-            super(resolver, new StubRegistry(), configuredPublisher)
+            this(resolver, new StubRegistry(), configuredPublisher)
+        }
+
+        private TestService(UtxoResolver resolver, StubRegistry registry, String configuredPublisher) {
+            super(resolver, registry, configuredPublisher)
+            this.registry = registry
         }
 
         @Override
@@ -421,6 +430,22 @@ class OracleServiceTest {
                     payload: payload()))
         }
         assertTrue(thrown.message.contains("No vendor is registered as github:stranger"), thrown.message)
+    }
+
+    @Test
+    void thePayeeIsLookedUpUnderTheNetworkQualifiedProvider() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): oracleUtxo()])
+        resolver.selectable = [fundingUtxo()]
+        TestService service = new TestService(resolver)
+
+        service.preparePublish(new PublishRequest(
+                network: "preprod",
+                publisherAddress: PUBLISHER_ADDRESS,
+                contributorId: CONTRIBUTOR,
+                oracleUtxo: reference("aa".repeat(32)),
+                payload: payload()))
+
+        assertEquals(["cardano-preprod"], service.registry.askedFor)
     }
 
     @Test
