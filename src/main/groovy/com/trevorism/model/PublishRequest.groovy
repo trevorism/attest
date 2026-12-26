@@ -1,0 +1,23 @@
+package com.trevorism.model
+
+import com.trevorism.contract.AttestationPayload
+import io.micronaut.core.annotation.Introspected
+import io.swagger.v3.oas.annotations.media.Schema
+
+@Introspected
+@Schema(description = "A request to build an unsigned transaction that publishes the next attestation on a feed")
+class PublishRequest {
+
+    @Schema(description = "Cardano network", example = "preprod", allowableValues = ["mainnet", "preprod", "preview"])
+    String network
+    @Schema(description = "Publisher key hash the feed belongs to; defaults to this platform's publisher")
+    String publisherKeyHash
+    @Schema(description = "The publisher's own wallet address, which must pay to that key hash")
+    String publisherAddress
+    @Schema(description = "The feed's current output, holding its token and the attestation it supersedes")
+    UtxoReference oracleUtxo
+    @Schema(description = "Publisher inputs that cover the fee, so the feed's min-ada is not drawn down")
+    List<UtxoReference> fundingUtxos
+    @Schema(description = "The attestation to publish; its sequence is taken from the output being spent")
+    AttestationPayload payload
+}
