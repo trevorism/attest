@@ -16,7 +16,7 @@ class PublishRequest {
     String publisherAddress
     @Schema(description = "The feed's current output, holding its token and the attestation it supersedes")
     UtxoReference oracleUtxo
-    @Schema(description = "Publisher inputs that cover the fee, so the feed's min-ada is not drawn down")
+    @Schema(description = "Publisher inputs that cover the fee, so the feed's min-ada is not drawn down; left out, the service picks them from the publisher address")
     List<UtxoReference> fundingUtxos
     @Schema(description = "The attestation to publish; its sequence is taken from the output being spent")
     AttestationPayload payload

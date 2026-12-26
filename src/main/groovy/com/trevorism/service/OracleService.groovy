@@ -14,6 +14,7 @@ import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
 import com.trevorism.model.RetireRequest
 import com.trevorism.model.UnsignedTransaction
+import com.trevorism.model.UtxoReference
 import groovy.transform.Memoized
 import groovy.transform.TypeChecked
 import io.micronaut.context.annotation.Value
@@ -49,7 +50,7 @@ class OracleService {
 
         FeedBootstrapContext context = new FeedBootstrapContext(
                 publisherAddress: request.publisherAddress,
-                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
+                fundingUtxos: funding(network, request.fundingUtxos, request.publisherAddress),
                 payload: request.payload,
                 oracleLovelace: request.oracleLovelace)
         return unsigned(builder.prepareFeedBootstrap(request.network, context), request.network)
@@ -64,7 +65,7 @@ class OracleService {
         OracleUpdateContext context = new OracleUpdateContext(
                 oracleUtxo: oracleUtxo,
                 publisherAddress: request.publisherAddress,
-                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
+                fundingUtxos: funding(network, request.fundingUtxos, request.publisherAddress),
                 payload: request.payload,
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
@@ -78,8 +79,12 @@ class OracleService {
         OracleRetireContext context = new OracleRetireContext(
                 oracleUtxo: resolver.resolve(network, "oracle", request.oracleUtxo),
                 publisherAddress: request.publisherAddress,
-                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos))
+                fundingUtxos: funding(network, request.fundingUtxos, request.publisherAddress))
         return unsigned(builder.prepareRetire(request.network, context), request.network)
+    }
+
+    private List<Utxo> funding(Network network, List<UtxoReference> requested, String address) {
+        return requested ? resolver.resolveAll(network, "funding", requested) : resolver.selectFunding(network, address)
     }
 
     private static long observedAt(AttestationPayload payload) {
