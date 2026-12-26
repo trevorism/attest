@@ -1,9 +1,11 @@
 package com.trevorism.contract
 
+import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.util.HexUtil
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
 
 class AttestationDatumCodecTest {
 
@@ -32,6 +34,30 @@ class AttestationDatumCodecTest {
     void forPayloadCarriesTheClaimHash() {
         AttestationDatum datum = AttestationDatumCodec.forPayload(payload(), 7L)
         assertEquals(AttestationPayloadCodecTest.AIKEN_CLAIM_HASH, datum.claimHashHex.toUpperCase())
+    }
+
+    @Test
+    void deserializeReadsBackWhatAikenWouldHaveWritten() {
+        AttestationDatum datum = AttestationDatumCodec.deserialize(HexUtil.decodeHexString(AIKEN_DATUM_CBOR))
+        assertEquals("testsuite:acceptance", datum.feedId)
+        assertEquals("1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2", datum.subjectHex)
+        assertEquals(AttestationPayloadCodecTest.AIKEN_CLAIM_HASH, datum.claimHashHex.toUpperCase())
+        assertEquals(1767139200000L, datum.observedAt)
+        assertEquals(7L, datum.sequence)
+    }
+
+    @Test
+    void deserializeRefusesSomethingThatIsNotAnAttestationDatum() {
+        assertThrows(IllegalArgumentException) {
+            AttestationDatumCodec.deserialize(HexUtil.decodeHexString("D87A80"))
+        }
+    }
+
+    @Test
+    void fromUtxoRefusesAUtxoWithoutAnInlineDatum() {
+        assertThrows(IllegalArgumentException) {
+            AttestationDatumCodec.fromUtxo(Utxo.builder().txHash("aa".repeat(32)).outputIndex(0).build())
+        }
     }
 
     @Test
