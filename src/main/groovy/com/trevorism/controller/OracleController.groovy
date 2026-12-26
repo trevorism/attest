@@ -4,11 +4,14 @@ import com.trevorism.model.BootstrapRequest
 import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
 import com.trevorism.model.RetireRequest
+import com.trevorism.model.SubmitRequest
+import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
 import com.trevorism.service.OracleService
+import com.trevorism.service.TransactionSubmitter
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Body
@@ -23,9 +26,11 @@ import io.swagger.v3.oas.annotations.tags.Tag
 class OracleController {
 
     private final OracleService oracleService
+    private final TransactionSubmitter submitter
 
-    OracleController(OracleService oracleService) {
+    OracleController(OracleService oracleService, TransactionSubmitter submitter) {
         this.oracleService = oracleService
+        this.submitter = submitter
     }
 
     @Tag(name = "Oracle Operations")
@@ -58,5 +63,13 @@ class OracleController {
     @Post(value = "/retire", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
     UnsignedTransaction retire(@Body RetireRequest request) {
         return oracleService.prepareRetire(request)
+    }
+
+    @Tag(name = "Oracle Operations")
+    @Operation(summary = "Assemble a publisher wallet's witness onto a transaction this service prepared, and broadcast it")
+    @Secure(value = Roles.USER, permissions = Permissions.EXECUTE)
+    @Post(value = "/submit", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
+    SubmittedTransaction submit(@Body SubmitRequest request) {
+        return submitter.submit(request)
     }
 }
