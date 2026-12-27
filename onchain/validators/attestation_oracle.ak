@@ -2,7 +2,7 @@ use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash}
 use aiken/interval
 use cardano/address.{Address, Script}
-use cardano/assets.{PolicyId, quantity_of}
+use cardano/assets.{Assets, PolicyId, quantity_of}
 use cardano/transaction.{
   InlineDatum, Input, Output, OutputReference, Transaction, find_input,
 }
@@ -206,6 +206,64 @@ test retire_rejects_without_burn() {
     inputs: [oracle_input(base_datum(), 0)],
     outputs: [],
     extra_signatories: [test_publisher],
+  }
+  !call(base_datum(), Retire, tx)
+}
+
+fn retire_tx(mint: Assets) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [oracle_input(base_datum(), 0)],
+    outputs: [],
+    extra_signatories: [test_publisher],
+    mint,
+  }
+}
+
+fn burn_of(feed: ByteArray, quantity: Int) -> Assets {
+  assets.from_asset(test_policy, feed, quantity)
+}
+
+test retire_rejects_unsigned() {
+  let tx = Transaction {
+    ..retire_tx(burn_of(test_feed, -1)),
+    extra_signatories: [],
+  }
+  !call(base_datum(), Retire, tx)
+}
+
+test retire_rejects_burning_a_different_feed() {
+  !call(base_datum(), Retire, retire_tx(burn_of("other:feed", -1)))
+}
+
+test retire_rejects_burning_under_another_policy() {
+  let tx = Transaction {
+    ..retire_tx(assets.zero),
+    mint: assets.from_asset(#"e5e5", test_feed, -1),
+  }
+  !call(base_datum(), Retire, tx)
+}
+
+test retire_rejects_minting_instead_of_burning() {
+  !call(base_datum(), Retire, retire_tx(burn_of(test_feed, 1)))
+}
+
+test retire_rejects_burning_more_than_the_feeds_one_token() {
+  !call(base_datum(), Retire, retire_tx(burn_of(test_feed, -2)))
+}
+
+test retire_rejects_an_input_that_does_not_hold_the_feed_token() {
+  let tx = Transaction {
+    ..retire_tx(burn_of(test_feed, -1)),
+    inputs: [
+      Input {
+        output_reference: OutputReference {
+          transaction_id: #"d4d4",
+          output_index: 0,
+        },
+        output: oracle_output(base_datum(), 0),
+      },
+    ],
   }
   !call(base_datum(), Retire, tx)
 }
