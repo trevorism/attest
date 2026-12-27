@@ -17,4 +17,6 @@ class PublisherIdentity {
     String keyHash
     @Schema(description = "Address to fund so the platform can pay its own publishing fees")
     String address
+    @Schema(description = "Why a configured key could not be read, when it could not; absent on a healthy deployment")
+    String problem
 }

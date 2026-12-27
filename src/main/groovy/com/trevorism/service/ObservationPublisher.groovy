@@ -64,6 +64,10 @@ class ObservationPublisher {
             throw new IllegalStateException("This deployment holds no publisher key, so it cannot ${what} " +
                     "observation by itself; build an unsigned transaction and sign it with a wallet")
         }
+        if (!us.keyHash) {
+            throw new IllegalStateException("This deployment cannot reach the publisher key it is configured " +
+                    "with, so it cannot ${what} observation by itself: ${us.problem}")
+        }
         return us.keyHash
     }
 

@@ -120,6 +120,31 @@ class PlatformPublisherTest {
     }
 
     @Test
+    void aKeyThatIsConfiguredButUnreadableIsReportedRatherThanThrown() {
+        FixedSigner unreachable = new FixedSigner() {
+            @Override
+            String keyHash() {
+                throw new IllegalStateException("Could not read the secret: the server answered 403")
+            }
+        }
+        def (PlatformPublisher publisher) = built(unreachable)
+
+        PublisherIdentity identity = publisher.identity("preprod")
+
+        assertEquals(true, identity.configured)
+        assertNull(identity.keyHash)
+        assertNull(identity.address)
+        assertTrue(identity.problem.contains("403"), identity.problem)
+    }
+
+    @Test
+    void aHealthyDeploymentReportsNoProblemAtAll() {
+        def (PlatformPublisher publisher) = built()
+
+        assertNull(publisher.identity("preprod").problem)
+    }
+
+    @Test
     void publishFillsInOurOwnKeyHashAndAddressWhenTheCallerNamesNeither() {
         def (PlatformPublisher publisher, StubOracleService oracleService) = built()
 

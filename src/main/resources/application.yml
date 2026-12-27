@@ -21,9 +21,9 @@ testing:
   url: https://testing.trevorism.com
 cardano:
   observation:
-    contributor-id: ''
+    contributor-id: github:trevorism
   publisher:
-    secret-resource: ''
+    secret-resource: projects/trevorism-keys/secrets/attest-oracle-mnemonic/versions/latest
 netty:
   default:
     allocator:

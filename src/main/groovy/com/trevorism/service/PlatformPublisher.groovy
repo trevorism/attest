@@ -29,8 +29,12 @@ class PlatformPublisher {
         if (!signer.configured) {
             return new PublisherIdentity(configured: false, network: networkName)
         }
-        return new PublisherIdentity(configured: true, network: networkName,
-                keyHash: signer.keyHash(), address: signer.addressOn(network))
+        try {
+            return new PublisherIdentity(configured: true, network: networkName,
+                    keyHash: signer.keyHash(), address: signer.addressOn(network))
+        } catch (Exception e) {
+            return new PublisherIdentity(configured: true, network: networkName, problem: e.message)
+        }
     }
 
     SubmittedTransaction publish(PublishRequest request) {
