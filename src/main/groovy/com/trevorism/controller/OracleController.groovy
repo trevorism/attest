@@ -4,6 +4,7 @@ import com.trevorism.model.BootstrapRequest
 import com.trevorism.model.LiveFeed
 import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
+import com.trevorism.model.PublisherIdentity
 import com.trevorism.model.RetireRequest
 import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
@@ -12,6 +13,7 @@ import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
 import com.trevorism.service.OracleService
+import com.trevorism.service.PlatformPublisher
 import com.trevorism.service.TransactionSubmitter
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.MediaType
@@ -28,10 +30,12 @@ class OracleController {
 
     private final OracleService oracleService
     private final TransactionSubmitter submitter
+    private final PlatformPublisher platformPublisher
 
-    OracleController(OracleService oracleService, TransactionSubmitter submitter) {
+    OracleController(OracleService oracleService, TransactionSubmitter submitter, PlatformPublisher platformPublisher) {
         this.oracleService = oracleService
         this.submitter = submitter
+        this.platformPublisher = platformPublisher
     }
 
     @Tag(name = "Oracle Operations")
@@ -80,5 +84,28 @@ class OracleController {
     @Post(value = "/submit", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
     SubmittedTransaction submit(@Body SubmitRequest request) {
         return submitter.submit(request)
+    }
+
+    @Tag(name = "Platform Oracle")
+    @Operation(summary = "The oracle identity this deployment can sign as, and the address to fund so it can pay its own fees")
+    @Get(value = "/publisher", produces = MediaType.APPLICATION_JSON)
+    PublisherIdentity publisher(@QueryValue(defaultValue = "preprod") String network) {
+        return platformPublisher.identity(network)
+    }
+
+    @Tag(name = "Platform Oracle")
+    @Operation(summary = "Open a feed as the platform's own oracle, signing and broadcasting without a wallet **Secure")
+    @Secure(value = Roles.SYSTEM, permissions = Permissions.CREATE)
+    @Post(value = "/bootstrap/signed", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
+    SubmittedTransaction bootstrapSigned(@Body BootstrapRequest request) {
+        return platformPublisher.bootstrap(request)
+    }
+
+    @Tag(name = "Platform Oracle")
+    @Operation(summary = "Publish the next attestation as the platform's own oracle, signing and broadcasting without a wallet **Secure")
+    @Secure(value = Roles.SYSTEM, permissions = Permissions.EXECUTE)
+    @Post(value = "/publish/signed", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
+    SubmittedTransaction publishSigned(@Body PublishRequest request) {
+        return platformPublisher.publish(request)
     }
 }

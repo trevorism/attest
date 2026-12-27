@@ -17,6 +17,9 @@ micronaut:
         mapping: /swagger-ui/**
 billing:
   url: https://billing.trade.trevorism.com
+cardano:
+  publisher:
+    secret-resource: ''
 netty:
   default:
     allocator:
