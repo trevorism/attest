@@ -1,0 +1,20 @@
+package com.trevorism.model
+
+import groovy.transform.TypeChecked
+import io.micronaut.core.annotation.Introspected
+import io.swagger.v3.oas.annotations.media.Schema
+
+@Introspected
+@TypeChecked
+@Schema(description = "The oracle identity this deployment can sign as, if it holds a publisher key at all")
+class PublisherIdentity {
+
+    @Schema(description = "Whether this deployment holds a publisher key; false means every transaction must be signed by a wallet")
+    boolean configured
+    @Schema(description = "Cardano network the address below belongs to")
+    String network
+    @Schema(description = "Publisher key hash the platform signs as; the oracle address and feed policy are derived from it")
+    String keyHash
+    @Schema(description = "Address to fund so the platform can pay its own publishing fees")
+    String address
+}

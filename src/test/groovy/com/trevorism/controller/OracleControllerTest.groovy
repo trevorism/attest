@@ -4,12 +4,16 @@ import com.trevorism.model.BootstrapRequest
 import com.trevorism.model.ErrorResponse
 import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
+import com.trevorism.model.PublisherIdentity
 import com.trevorism.model.RetireRequest
 import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.OracleService
 import com.trevorism.service.OracleServiceTest
+import com.trevorism.service.GoogleSecretManager
+import com.trevorism.service.PlatformPublisher
+import com.trevorism.service.PublisherSigner
 import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
 import io.micronaut.http.HttpRequest
@@ -56,7 +60,55 @@ class OracleControllerTest {
         }
     }
 
-    private final OracleController controller = new OracleController(new StubService(), new StubSubmitter())
+    static class StubPlatformPublisher extends PlatformPublisher {
+        StubPlatformPublisher() {
+            super(new StubService(), new PublisherSigner(new GoogleSecretManager(), ""), new StubSubmitter())
+        }
+
+        @Override
+        PublisherIdentity identity(String network) {
+            return new PublisherIdentity(configured: true, network: network,
+                    keyHash: PUBLISHER_KEY_HASH, address: "addr_test1platformoracle")
+        }
+
+        @Override
+        SubmittedTransaction publish(PublishRequest request) {
+            return new SubmittedTransaction("signedpublishtx", request.network, true, null)
+        }
+
+        @Override
+        SubmittedTransaction bootstrap(BootstrapRequest request) {
+            return new SubmittedTransaction("signedbootstraptx", request.network, true, null)
+        }
+    }
+
+    private final OracleController controller =
+            new OracleController(new StubService(), new StubSubmitter(), new StubPlatformPublisher())
+
+    @Test
+    void thePublisherEndpointReportsTheAddressToFund() {
+        PublisherIdentity identity = controller.publisher("preprod")
+
+        assertEquals(true, identity.configured)
+        assertEquals(PUBLISHER_KEY_HASH, identity.keyHash)
+        assertEquals("addr_test1platformoracle", identity.address)
+    }
+
+    @Test
+    void signedPublishBroadcastsWithoutAWallet() {
+        SubmittedTransaction submitted = controller.publishSigned(new PublishRequest(network: "preprod"))
+
+        assertEquals("signedpublishtx", submitted.transactionId)
+        assertEquals(true, submitted.accepted)
+    }
+
+    @Test
+    void signedBootstrapBroadcastsWithoutAWallet() {
+        SubmittedTransaction submitted = controller.bootstrapSigned(new BootstrapRequest(network: "preprod"))
+
+        assertEquals("signedbootstraptx", submitted.transactionId)
+        assertEquals(true, submitted.accepted)
+    }
 
     @Test
     void scriptReportsTheConfiguredPublishersOracle() {
