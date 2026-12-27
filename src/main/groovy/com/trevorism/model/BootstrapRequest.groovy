@@ -10,7 +10,8 @@ class BootstrapRequest {
 
     @Schema(description = "Cardano network", example = "preprod", allowableValues = ["mainnet", "preprod", "preview"])
     String network
-    @Schema(description = "Publisher key hash the feed belongs to; defaults to this platform's publisher")
+    @Schema(description = "Publisher key hash the feed belongs to. Optional only where the deployment configures a "
+            + "default publisher; otherwise a request that leaves it out is refused")
     String publisherKeyHash
     @Schema(description = "The publisher's own wallet address, which must pay to that key hash")
     String publisherAddress

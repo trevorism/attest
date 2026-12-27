@@ -9,7 +9,8 @@ class SubmitRequest {
 
     @Schema(description = "Cardano network", example = "preprod", allowableValues = ["mainnet", "preprod", "preview"])
     String network
-    @Schema(description = "Publisher key hash the transaction belongs to; defaults to this platform's publisher")
+    @Schema(description = "Publisher key hash the transaction belongs to. Optional only where the deployment configures "
+            + "a default publisher; otherwise a request that leaves it out is refused")
     String publisherKeyHash
     @Schema(description = "The unsigned CBOR this service returned from bootstrap, publish or retire, unaltered")
     String preparedCborHex
