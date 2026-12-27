@@ -73,18 +73,20 @@ class ObservationPublisherTest {
 
     static class StubPlatformPublisher extends PlatformPublisher {
         boolean configured
+        String problem
         PublishRequest published
         BootstrapRequest opened
 
-        StubPlatformPublisher(boolean configured = true) {
+        StubPlatformPublisher(boolean configured = true, String problem = null) {
             super(null, null, null)
             this.configured = configured
+            this.problem = problem
         }
 
         @Override
         PublisherIdentity identity(String networkName) {
-            return new PublisherIdentity(configured: configured, network: networkName,
-                    keyHash: configured ? OUR_KEY_HASH : null)
+            return new PublisherIdentity(configured: configured, network: networkName, problem: problem,
+                    keyHash: configured && !problem ? OUR_KEY_HASH : null)
         }
 
         @Override
@@ -116,7 +118,8 @@ class ObservationPublisherTest {
         StubOracleService oracleService = new StubOracleService(options.containsKey("feeds")
                 ? (List<LiveFeed>) options.feeds : [feed()])
         StubPlatformPublisher platform = new StubPlatformPublisher(
-                options.containsKey("configured") ? (boolean) options.configured : true)
+                options.containsKey("configured") ? (boolean) options.configured : true,
+                (String) options.problem)
         String contributor = options.containsKey("contributor") ? (String) options.contributor : CONTRIBUTOR
         return [new ObservationPublisher(observer, oracleService, platform, contributor), oracleService, platform]
     }
@@ -278,6 +281,15 @@ class ObservationPublisherTest {
         }
         assertTrue(thrown.message.contains("holds no publisher key"), thrown.message)
         assertTrue(thrown.message.contains("open a feed for an observation"), thrown.message)
+    }
+
+    @Test
+    void aKeyThatCannotBeReachedIsNotMistakenForNotHavingOne() {
+        def (ObservationPublisher publisher) = built(problem: "the server answered 403")
+
+        IllegalStateException thrown = assertThrows(IllegalStateException) { publisher.publish(SUITE_ID, "preprod") }
+        assertTrue(thrown.message.contains("cannot reach the publisher key"), thrown.message)
+        assertTrue(thrown.message.contains("403"), thrown.message)
     }
 
     @Test
