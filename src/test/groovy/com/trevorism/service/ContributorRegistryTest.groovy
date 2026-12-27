@@ -43,12 +43,14 @@ class ContributorRegistryTest {
     }
 
     @Test
-    void testEncodesAnIdentityThatContainsUrlPunctuation() {
+    void testRefusesAnIdentityThatCannotSurviveAQueryString() {
         ContributorRegistry registry = answering { """{"address":"${ADDRESS}"}""" }
 
-        registry.cardanoAddressOf("github:a b&c", "preprod")
-
-        assertTrue(requested.first().contains("externalId=github%3Aa+b%26c"), requested.first())
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            registry.cardanoAddressOf("github:a b&c", "preprod")
+        }
+        assertTrue(thrown.message.contains("may only contain letters, digits"), thrown.message)
+        assertTrue(requested.isEmpty())
     }
 
     @Test
