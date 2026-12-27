@@ -34,13 +34,16 @@ class OracleService {
     private final UtxoResolver resolver
     private final ContributorRegistry contributors
     private final String configuredPublisher
+    private final long maxObservationAge
 
     OracleService(UtxoResolver resolver,
                   ContributorRegistry contributors,
-                  @Value('${cardano.publisher.key-hash:}') String configuredPublisher) {
+                  @Value('${cardano.publisher.key-hash:}') String configuredPublisher,
+                  @Value('${cardano.publisher.max-observation-age-millis:86400000}') long maxObservationAge) {
         this.resolver = resolver
         this.contributors = contributors
         this.configuredPublisher = configuredPublisher
+        this.maxObservationAge = maxObservationAge
     }
 
     OracleScript describe(String networkName, String publisherKeyHash) {
@@ -77,7 +80,7 @@ class OracleService {
     UnsignedTransaction prepareBootstrap(BootstrapRequest request) {
         Network network = CardanoNetwork.resolve(request.network)
         OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
-        ValidityWindow.requireObservable(now(), observedAt(request.payload))
+        ValidityWindow.requireObservable(now(), observedAt(request.payload), maxObservationAge)
         AttestationPayload payload = payableTo(request.contributorId, request.payload, request.network)
 
         FeedBootstrapContext context = new FeedBootstrapContext(
@@ -91,7 +94,7 @@ class OracleService {
     UnsignedTransaction preparePublish(PublishRequest request) {
         Network network = CardanoNetwork.resolve(request.network)
         OracleTransactionBuilder builder = builderFor(request.publisherKeyHash)
-        ValidityWindow window = ValidityWindow.around(network, now(), observedAt(request.payload))
+        ValidityWindow window = ValidityWindow.around(network, now(), observedAt(request.payload), maxObservationAge)
         AttestationPayload payload = payableTo(request.contributorId, request.payload, request.network)
         Utxo oracleUtxo = resolver.resolve(network, "oracle", request.oracleUtxo)
 

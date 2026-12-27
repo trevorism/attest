@@ -48,7 +48,7 @@ class ObservationPublisherTest {
         String listedFor
 
         StubOracleService(List<LiveFeed> feeds = [feed()]) {
-            super(new UtxoResolver(), null, "")
+            super(new UtxoResolver(), null, "", ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS)
             this.feeds = feeds
         }
 

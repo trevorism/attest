@@ -160,7 +160,7 @@ class OracleServiceTest {
         }
 
         private TestService(UtxoResolver resolver, StubRegistry registry, String configuredPublisher) {
-            super(resolver, registry, configuredPublisher)
+            super(resolver, registry, configuredPublisher, ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS)
             this.registry = registry
         }
 
@@ -265,7 +265,8 @@ class OracleServiceTest {
                 payload: payload(NOW - 300_000L)))
 
         assertEquals("updatecbor", unsigned.cborHex)
-        assertEquals(ValidityWindow.around(Networks.preprod(), NOW, NOW - 300_000L).fromSlot,
+        assertEquals(ValidityWindow.around(Networks.preprod(), NOW, NOW - 300_000L,
+                ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS).fromSlot,
                 service.builder.update.validFromSlot)
     }
 
