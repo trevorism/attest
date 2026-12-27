@@ -14,6 +14,7 @@ class ContributorRegistry {
     static final String CARDANO = "cardano"
 
     private static final int MAX_CAUSE_DEPTH = 10
+    private static final java.util.regex.Pattern SURVIVES_A_QUERY_STRING = ~/[A-Za-z0-9:._@\/-]+/
 
     private final SecureHttpClient httpClient
     private final String billingUrl
@@ -29,6 +30,10 @@ class ContributorRegistry {
             throw new IllegalArgumentException("A contributorId is required so the payee can be looked up")
         }
         String trimmed = contributorId.trim()
+        if (!SURVIVES_A_QUERY_STRING.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("A contributorId may only contain letters, digits and : . _ @ / - ; " +
+                    "'${trimmed}' would be cut short on the way to the registry and could resolve to someone else")
+        }
         return addressIn(ask(trimmed, providerFor(networkName)), trimmed)
     }
 
