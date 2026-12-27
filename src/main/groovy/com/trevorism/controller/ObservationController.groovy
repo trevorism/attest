@@ -39,8 +39,9 @@ class ObservationController {
     @Post(value = "/suite/{suiteId}/open/transaction", produces = MediaType.APPLICATION_JSON)
     UnsignedTransaction prepareOpening(String suiteId, @QueryValue(defaultValue = "preprod") String network,
                                        @QueryValue @Nullable String publisherKeyHash,
+                                       @QueryValue @Nullable String publisherAddress,
                                        @QueryValue @Nullable BigInteger oracleLovelace) {
-        return observations.prepareOpening(suiteId, network, publisherKeyHash, oracleLovelace)
+        return observations.prepareOpening(suiteId, network, publisherKeyHash, publisherAddress, oracleLovelace)
     }
 
     @Tag(name = "Observation Operations")
@@ -57,8 +58,9 @@ class ObservationController {
     @Secure(value = Roles.USER, permissions = Permissions.EXECUTE)
     @Post(value = "/suite/{suiteId}/publish/transaction", produces = MediaType.APPLICATION_JSON)
     UnsignedTransaction prepare(String suiteId, @QueryValue(defaultValue = "preprod") String network,
-                                @QueryValue @Nullable String publisherKeyHash) {
-        return observations.prepare(suiteId, network, publisherKeyHash)
+                                @QueryValue @Nullable String publisherKeyHash,
+                                @QueryValue @Nullable String publisherAddress) {
+        return observations.prepare(suiteId, network, publisherKeyHash, publisherAddress)
     }
 
     @Tag(name = "Observation Operations")

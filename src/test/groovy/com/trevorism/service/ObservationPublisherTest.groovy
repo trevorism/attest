@@ -22,6 +22,7 @@ class ObservationPublisherTest {
     static final String OUR_KEY_HASH = "cbf1187aeed94ffd4e04fd35a89e805047cb9e7e127a6e216eb1910c"
     static final String FEED_TX = "11".repeat(32)
     static final String CONTRIBUTOR = "github:trevorism"
+    static final String WALLET = "addr_test1qr9lzxr6amv5ll2wqn7nt2y7spgy0ju70cf85m3pd6cezrr"
     static final long OBSERVED_AT = 1798392657000L
 
     static class StubObserver extends TestSuiteObserver {
@@ -138,7 +139,7 @@ class ObservationPublisherTest {
     void anObservationIsPublishedOntoTheFeedThatCarriesThatSuite() {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built()
 
-        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
 
         assertEquals(FEED_TX, oracleService.prepared.oracleUtxo.txHash)
         assertEquals(FEED_ID, oracleService.prepared.payload.feedId)
@@ -151,7 +152,7 @@ class ObservationPublisherTest {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built(
                 feeds: [feed("testsuite:escrow:unit"), feed(FEED_ID), feed("testsuite:billing:cucumber")])
 
-        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
 
         assertEquals(FEED_ID, oracleService.prepared.payload.feedId)
     }
@@ -161,7 +162,7 @@ class ObservationPublisherTest {
         def (ObservationPublisher publisher) = built(feeds: [feed("testsuite:escrow:unit")])
 
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
-            publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+            publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
         }
         assertTrue(thrown.message.contains("No feed named ${FEED_ID} is open"), thrown.message)
         assertTrue(thrown.message.contains("testsuite:escrow:unit"), thrown.message)
@@ -173,7 +174,7 @@ class ObservationPublisherTest {
         def (ObservationPublisher publisher) = built(feeds: [])
 
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
-            publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+            publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
         }
         assertTrue(thrown.message.contains("no feeds open at all"), thrown.message)
     }
@@ -182,7 +183,7 @@ class ObservationPublisherTest {
     void thePayeeComesFromConfigurationBecauseAHealthFeedHasNoAuthorToPay() {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built()
 
-        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
 
         assertEquals(CONTRIBUTOR, oracleService.prepared.contributorId)
     }
@@ -192,7 +193,7 @@ class ObservationPublisherTest {
         def (ObservationPublisher publisher) = built(contributor: "")
 
         IllegalStateException thrown = assertThrows(IllegalStateException) {
-            publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+            publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
         }
         assertTrue(thrown.message.contains("cardano.observation.contributor-id"), thrown.message)
     }
@@ -201,9 +202,9 @@ class ObservationPublisherTest {
     void everyAttestationGetsItsOwnNonceSoTwoIdenticalRunsAreStillDistinct() {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built()
 
-        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
         String first = oracleService.prepared.payload.nonceHex
-        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
 
         assertEquals(ObservationPublisher.NONCE_BYTES * 2, first.length())
         assertNotEquals(first, oracleService.prepared.payload.nonceHex)
@@ -213,7 +214,7 @@ class ObservationPublisherTest {
     void theUnsignedPathNeverNamesAPayeeAddressItself() {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built()
 
-        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH)
+        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
 
         assertEquals(null, oracleService.prepared.payload.payeeAddress)
     }
@@ -243,7 +244,7 @@ class ObservationPublisherTest {
     void aFeedIsOpenedUnderTheSameNameTheObservationWouldBePublishedOn() {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built()
 
-        publisher.prepareOpening(SUITE_ID, "preprod", OUR_KEY_HASH, BigInteger.valueOf(2_000_000L))
+        publisher.prepareOpening(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET, BigInteger.valueOf(2_000_000L))
 
         assertEquals(FEED_ID, oracleService.opened.payload.feedId)
         assertEquals(TestSuiteObserver.subjectHexOf(SUITE_ID), oracleService.opened.payload.subjectHex)
@@ -255,7 +256,7 @@ class ObservationPublisherTest {
     void openingAFeedDoesNotNeedItToBeOpenAlready() {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built(feeds: [])
 
-        publisher.prepareOpening(SUITE_ID, "preprod", OUR_KEY_HASH, null)
+        publisher.prepareOpening(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET, null)
 
         assertEquals(FEED_ID, oracleService.opened.payload.feedId)
         assertEquals(null, oracleService.listedFor)
@@ -284,6 +285,56 @@ class ObservationPublisherTest {
     }
 
     @Test
+    void theUnsignedPathTellsTheBuilderWhichWalletIsPayingForIt() {
+        def (ObservationPublisher publisher, StubOracleService oracleService) = built()
+
+        publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET)
+
+        assertEquals(WALLET, oracleService.prepared.publisherAddress)
+    }
+
+    @Test
+    void openingAFeedUnsignedAlsoSaysWhichWalletIsPayingForIt() {
+        def (ObservationPublisher publisher, StubOracleService oracleService) = built()
+
+        publisher.prepareOpening(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET, null)
+
+        assertEquals(WALLET, oracleService.opened.publisherAddress)
+    }
+
+    @Test
+    void anUnsignedRequestWithNoWalletSaysSoRatherThanFailingDeepInFundingSelection() {
+        def (ObservationPublisher publisher, StubOracleService oracleService) = built()
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, null)
+        }
+        assertTrue(thrown.message.contains("publisherAddress is required"), thrown.message)
+        assertTrue(thrown.message.contains("without /transaction"), thrown.message)
+        assertEquals(null, oracleService.prepared)
+    }
+
+    @Test
+    void aBlankWalletIsNoWalletAtAll() {
+        def (ObservationPublisher publisher) = built()
+
+        assertThrows(IllegalArgumentException) {
+            publisher.prepareOpening(SUITE_ID, "preprod", OUR_KEY_HASH, "   ", null)
+        }
+    }
+
+    @Test
+    void thePlatformPaysFromItsOwnAddressSoItIsNeverAskedForOne() {
+        def (ObservationPublisher publisher, StubOracleService oracleService, StubPlatformPublisher platform) = built()
+
+        publisher.publish(SUITE_ID, "preprod")
+        publisher.open(SUITE_ID, "preprod", null)
+
+        assertEquals(null, platform.published.publisherAddress)
+        assertEquals(null, platform.opened.publisherAddress)
+    }
+
+    @Test
     void aKeyThatCannotBeReachedIsNotMistakenForNotHavingOne() {
         def (ObservationPublisher publisher) = built(problem: "the server answered 403")
 
@@ -296,7 +347,7 @@ class ObservationPublisherTest {
     void aSuiteThatCannotBeObservedStopsBeforeAnythingIsBuilt() {
         def (ObservationPublisher publisher, StubOracleService oracleService) = built(observation: null)
 
-        assertThrows(IllegalArgumentException) { publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH) }
+        assertThrows(IllegalArgumentException) { publisher.prepare(SUITE_ID, "preprod", OUR_KEY_HASH, WALLET) }
         assertEquals(null, oracleService.prepared)
     }
 }
