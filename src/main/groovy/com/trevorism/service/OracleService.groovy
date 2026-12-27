@@ -1,7 +1,10 @@
 package com.trevorism.service
 
+import com.bloxbean.cardano.client.api.model.Amount
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.common.model.Network
+import com.trevorism.contract.AttestationDatum
+import com.trevorism.contract.AttestationDatumCodec
 import com.trevorism.contract.AttestationPayload
 import com.trevorism.contract.CardanoNetwork
 import com.trevorism.contract.FeedBootstrapContext
@@ -10,6 +13,7 @@ import com.trevorism.contract.OracleRetireContext
 import com.trevorism.contract.OracleTransactionBuilder
 import com.trevorism.contract.OracleUpdateContext
 import com.trevorism.model.BootstrapRequest
+import com.trevorism.model.LiveFeed
 import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
 import com.trevorism.model.RetireRequest
@@ -44,6 +48,30 @@ class OracleService {
         OracleContract contract = contractFor(publisherKeyHash)
         return new OracleScript(networkName, contract.publisherKeyHash, contract.oracleAddress(network),
                 contract.oracleScriptHash, contract.feedPolicyId)
+    }
+
+    List<LiveFeed> listFeeds(String networkName, String publisherKeyHash) {
+        Network network = CardanoNetwork.resolve(networkName)
+        OracleContract contract = contractFor(publisherKeyHash)
+        return resolver.outputsAt(network, contract.oracleAddress(network))
+                .collect { Utxo held -> feedIn(held, contract.feedPolicyId) }
+                .findAll()
+                .sort { LiveFeed feed -> feed.feedName }
+    }
+
+    private static LiveFeed feedIn(Utxo held, String feedPolicyId) {
+        if (!held.amount.any { Amount amount -> amount.unit?.startsWith(feedPolicyId) }) {
+            return null
+        }
+        AttestationDatum datum
+        try {
+            datum = AttestationDatumCodec.fromUtxo(held)
+        } catch (Exception ignored) {
+            return null
+        }
+        return new LiveFeed(feedName: datum.feedId, feedPolicyId: feedPolicyId,
+                utxo: new UtxoReference(txHash: held.txHash, outputIndex: held.outputIndex),
+                sequence: datum.sequence, subjectHex: datum.subjectHex, observedAt: datum.observedAt)
     }
 
     UnsignedTransaction prepareBootstrap(BootstrapRequest request) {

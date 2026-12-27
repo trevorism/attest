@@ -1,6 +1,7 @@
 package com.trevorism.controller
 
 import com.trevorism.model.BootstrapRequest
+import com.trevorism.model.LiveFeed
 import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
 import com.trevorism.model.RetireRequest
@@ -39,6 +40,14 @@ class OracleController {
     OracleScript script(@QueryValue(defaultValue = "preprod") String network,
                         @QueryValue @Nullable String publisherKeyHash) {
         return oracleService.describe(network, publisherKeyHash)
+    }
+
+    @Tag(name = "Oracle Operations")
+    @Operation(summary = "The feeds this publisher currently has open, read from the chain")
+    @Get(value = "/feeds", produces = MediaType.APPLICATION_JSON)
+    List<LiveFeed> feeds(@QueryValue(defaultValue = "preprod") String network,
+                         @QueryValue @Nullable String publisherKeyHash) {
+        return oracleService.listFeeds(network, publisherKeyHash)
     }
 
     @Tag(name = "Oracle Operations")
