@@ -65,7 +65,7 @@ class TransactionSubmitterTest {
         boolean accepted = true
 
         CapturingSubmitter(String configuredPublisher = PUBLISHER_KEY_HASH) {
-            super(new OracleService(new UtxoResolver(), new OracleServiceTest.StubRegistry(), configuredPublisher))
+            super(new OracleService(new UtxoResolver(), new OracleServiceTest.StubRegistry(), configuredPublisher, ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS))
         }
 
         @Override
@@ -183,7 +183,7 @@ class TransactionSubmitterTest {
     @Test
     void reachingTheNetworkFailingIsAnErrorRatherThanARefusal() {
         TransactionSubmitter submitter = new TransactionSubmitter(
-                new OracleService(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH)) {
+                new OracleService(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH, ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS)) {
             @Override
             protected com.bloxbean.cardano.client.backend.api.BackendService backendService(Network network) {
                 throw new IllegalStateException("no network in tests")

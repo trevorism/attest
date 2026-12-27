@@ -16,6 +16,7 @@ import com.trevorism.service.PlatformPublisher
 import com.trevorism.service.PublisherSigner
 import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
+import com.trevorism.service.ValidityWindow
 import io.micronaut.http.HttpRequest
 import io.micronaut.http.HttpResponse
 import io.micronaut.http.HttpStatus
@@ -30,7 +31,7 @@ class OracleControllerTest {
 
     static class StubService extends OracleService {
         StubService() {
-            super(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH)
+            super(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH, ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS)
         }
 
         @Override
@@ -51,7 +52,7 @@ class OracleControllerTest {
 
     static class StubSubmitter extends TransactionSubmitter {
         StubSubmitter() {
-            super(new OracleService(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH))
+            super(new OracleService(new UtxoResolver(), new OracleServiceTest.StubRegistry(), PUBLISHER_KEY_HASH, ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS))
         }
 
         @Override

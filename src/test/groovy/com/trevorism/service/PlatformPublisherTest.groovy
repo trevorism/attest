@@ -27,7 +27,7 @@ class PlatformPublisherTest {
         BootstrapRequest opened
 
         StubOracleService() {
-            super(new UtxoResolver(), null, "")
+            super(new UtxoResolver(), null, "", ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS)
         }
 
         @Override

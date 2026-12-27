@@ -24,6 +24,7 @@ cardano:
     contributor-id: github:trevorism
   publisher:
     secret-resource: projects/trevorism-keys/secrets/attest-oracle-mnemonic/versions/latest
+    max-observation-age-millis: 86400000
 netty:
   default:
     allocator:
