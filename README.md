@@ -4,6 +4,9 @@
 ![GitHub language count](https://img.shields.io/github/languages/count/trevorism/attest)
 ![GitHub top language](https://img.shields.io/github/languages/top/trevorism/attest)
 
+Who this system trusts, what the chain enforces, and what only the service does, is written down in
+[TRUST.md](TRUST.md). Read it before funding a bounty against a feed.
+
 # Attestation metadata
 
 Bootstrap and publish transactions carry the attestation payload in transaction metadata under
