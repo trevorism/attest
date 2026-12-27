@@ -28,6 +28,12 @@ def callAttest = { String method, String path ->
     HttpURLConnection connection = new URL("${observationBaseUrl}${path}").openConnection()
     connection.requestMethod = method
     connection.setRequestProperty("Authorization", "Bearer ${observationClient.obtainTokenStrategy.token}")
+    if (method == "POST") {
+        connection.setRequestProperty("Content-Type", "application/json")
+        connection.doOutput = true
+        connection.setFixedLengthStreamingMode(0)
+        connection.outputStream.close()
+    }
     observationStatus = connection.responseCode
     observationResponse = observationStatus < 400 ? connection.inputStream.text : connection.errorStream?.text
 }
@@ -45,8 +51,9 @@ Then(/the observation carries a result/) { ->
     assert onlyMatch(observationResponse, "result", ~/pass|fail/)
 }
 
-When(/I build an unsigned publish for the acceptance suite naming no wallet/) { ->
-    callAttest("POST", "/api/observation/suite/${acceptanceSuiteId}/publish/transaction?network=preprod")
+When(/I build an unsigned publish for the acceptance suite naming that publisher but no wallet/) { ->
+    callAttest("POST", "/api/observation/suite/${acceptanceSuiteId}/publish/transaction" +
+            "?network=preprod&publisherKeyHash=${publisherKeyHash}")
 }
 
 Then(/the request is refused for want of a publisher address/) { ->

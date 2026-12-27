@@ -107,6 +107,10 @@ test {
     systemProperty ("trevorism.test.event", findProperty("trevorism.test.event") == "enabled" ? project.name : null)
 }
 
+tasks.named("cucumber", JavaExec) {
+    classpath += configurations.acceptanceRuntimeClasspath
+}
+
 processResources {
     from("onchain") {
         include "plutus.json"

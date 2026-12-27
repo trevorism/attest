@@ -11,7 +11,8 @@ Feature: The deployed service turns a registered test suite into an attestation
 
   Scenario: An unsigned publish names the wallet it was not given
     Given the attest application is alive
-    When I build an unsigned publish for the acceptance suite naming no wallet
+    When I ask the service who it publishes as
+    And I build an unsigned publish for the acceptance suite naming that publisher but no wallet
     Then the request is refused for want of a publisher address
 
   Scenario: An unsigned publish reaches the builder with a wallet to spend from
