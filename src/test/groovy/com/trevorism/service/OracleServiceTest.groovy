@@ -13,6 +13,7 @@ import com.trevorism.contract.OracleRetireContext
 import com.trevorism.contract.OracleTransactionBuilder
 import com.trevorism.contract.OracleUpdateContext
 import com.trevorism.model.BootstrapRequest
+import com.trevorism.model.LiveFeed
 import com.trevorism.model.OracleScript
 import com.trevorism.model.PublishRequest
 import com.trevorism.model.RetireRequest
@@ -132,6 +133,13 @@ class OracleServiceTest {
                 throw new IllegalArgumentException("No such ${role} utxo on this network: ${reference?.describe()}")
             }
             return found
+        }
+
+        List<Utxo> atAddress = []
+
+        @Override
+        List<Utxo> outputsAt(Network network, String address) {
+            return atAddress
         }
 
         @Override
@@ -453,5 +461,81 @@ class OracleServiceTest {
         TestService service = new TestService(new StubResolver())
 
         assertThrows(IllegalArgumentException) { service.describe("testnet-3", null) }
+    }
+
+    static Utxo feedUtxo(String feedId, long sequence, String txHash = "ab".repeat(32)) {
+        OracleContract contract = new OracleContract(PUBLISHER_KEY_HASH)
+        AttestationPayload forFeed = attested()
+        forFeed.feedId = feedId
+        String unit = contract.feedPolicyId + HexUtil.encodeHexString(feedId.getBytes("UTF-8"))
+        return Utxo.builder()
+                .txHash(txHash)
+                .outputIndex(0)
+                .address(contract.oracleAddress(Networks.preprod()))
+                .amount([Amount.lovelace(BigInteger.valueOf(2_000_000L)), new Amount(unit, BigInteger.ONE)])
+                .inlineDatum(HexUtil.encodeHexString(
+                        AttestationDatumCodec.serialize(AttestationDatumCodec.forPayload(forFeed, sequence))))
+                .build()
+    }
+
+    static TestService serviceHolding(List<Utxo> outputs) {
+        StubResolver resolver = new StubResolver()
+        resolver.atAddress = outputs
+        return new TestService(resolver)
+    }
+
+    @Test
+    void testListsAnOpenFeedWithWhereItIsAndWhatItLastSaid() {
+        List<LiveFeed> feeds = serviceHolding([feedUtxo(FEED_ID, 4L)]).listFeeds("preprod", PUBLISHER_KEY_HASH)
+
+        assertEquals(1, feeds.size())
+        assertEquals(FEED_ID, feeds.first().feedName)
+        assertEquals(new OracleContract(PUBLISHER_KEY_HASH).feedPolicyId, feeds.first().feedPolicyId)
+        assertEquals(4L, feeds.first().sequence)
+        assertEquals("1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2", feeds.first().subjectHex)
+        assertEquals(NOW, feeds.first().observedAt)
+        assertEquals("ab".repeat(32), feeds.first().utxo.txHash)
+    }
+
+    @Test
+    void testSkipsAnOutputHoldingNoFeedTokenRatherThanCallingItAFeed() {
+        assertTrue(serviceHolding([oracleUtxo()]).listFeeds("preprod", PUBLISHER_KEY_HASH).isEmpty())
+    }
+
+    @Test
+    void testAnUndecodableOutputDoesNotTakeTheWholeListingDown() {
+        Utxo junk = feedUtxo("junk:feed", 1L, "ff".repeat(32))
+        junk.inlineDatum = "deadbeef"
+
+        List<LiveFeed> feeds = serviceHolding([junk, feedUtxo(FEED_ID, 1L)]).listFeeds("preprod", PUBLISHER_KEY_HASH)
+
+        assertEquals([FEED_ID], feeds.collect { LiveFeed feed -> feed.feedName })
+    }
+
+    @Test
+    void testAnOutputWithNoDatumAtAllIsSkipped() {
+        Utxo bare = feedUtxo(FEED_ID, 1L)
+        bare.inlineDatum = null
+
+        assertTrue(serviceHolding([bare]).listFeeds("preprod", PUBLISHER_KEY_HASH).isEmpty())
+    }
+
+    @Test
+    void testFeedsComeBackInAStableOrder() {
+        List<LiveFeed> feeds = serviceHolding([
+                feedUtxo("zebra:feed", 1L, "11".repeat(32)),
+                feedUtxo("alpha:feed", 1L, "22".repeat(32))]).listFeeds("preprod", PUBLISHER_KEY_HASH)
+
+        assertEquals(["alpha:feed", "zebra:feed"], feeds.collect { LiveFeed feed -> feed.feedName })
+    }
+
+    @Test
+    void testAnotherPublishersFeedsAreNotThisPublishersFeeds() {
+        assertTrue(serviceHolding([feedUtxo(FEED_ID, 1L)]).listFeeds("preprod", OTHER_PUBLISHER).isEmpty())
+    }
+
+    @Test
+    void testListingRequiresAKnownNetwork() {
+        assertThrows(IllegalArgumentException) { serviceHolding([]).listFeeds("testnet-3", PUBLISHER_KEY_HASH) }
     }
 }
