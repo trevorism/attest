@@ -18,6 +18,7 @@ class ObservationControllerTest {
         String preparedSuite
         String preparedNetwork
         String preparedKeyHash
+        String preparedAddress
         String publishedSuite
         String publishedNetwork
         String openedSuite
@@ -29,9 +30,10 @@ class ObservationControllerTest {
 
         @Override
         UnsignedTransaction prepareOpening(String suiteId, String networkName, String publisherKeyHash,
-                                           BigInteger oracleLovelace) {
+                                           String publisherAddress, BigInteger oracleLovelace) {
             this.openedSuite = suiteId
             this.preparedKeyHash = publisherKeyHash
+            this.preparedAddress = publisherAddress
             this.openedLovelace = oracleLovelace
             return new UnsignedTransaction("84a401", networkName, "sign it")
         }
@@ -51,10 +53,12 @@ class ObservationControllerTest {
         }
 
         @Override
-        UnsignedTransaction prepare(String suiteId, String networkName, String publisherKeyHash) {
+        UnsignedTransaction prepare(String suiteId, String networkName, String publisherKeyHash,
+                                    String publisherAddress) {
             this.preparedSuite = suiteId
             this.preparedNetwork = networkName
             this.preparedKeyHash = publisherKeyHash
+            this.preparedAddress = publisherAddress
             return new UnsignedTransaction("84a400", networkName, "sign it")
         }
 
@@ -82,7 +86,7 @@ class ObservationControllerTest {
         StubObservationPublisher observations = new StubObservationPublisher()
 
         UnsignedTransaction prepared = new ObservationController(observations)
-                .prepare(SUITE_ID, "preview", "abcd")
+                .prepare(SUITE_ID, "preview", "abcd", "addr_test1qwallet")
 
         assertEquals(SUITE_ID, observations.preparedSuite)
         assertEquals("preview", observations.preparedNetwork)
@@ -94,7 +98,7 @@ class ObservationControllerTest {
     void preparingWithoutAPublisherLeavesItForTheServiceToResolve() {
         StubObservationPublisher observations = new StubObservationPublisher()
 
-        new ObservationController(observations).prepare(SUITE_ID, "preprod", null)
+        new ObservationController(observations).prepare(SUITE_ID, "preprod", null, "addr_test1qwallet")
 
         assertEquals(null, observations.preparedKeyHash)
     }
@@ -104,7 +108,7 @@ class ObservationControllerTest {
         StubObservationPublisher observations = new StubObservationPublisher()
 
         UnsignedTransaction prepared = new ObservationController(observations)
-                .prepareOpening(SUITE_ID, "preprod", "abcd", BigInteger.valueOf(2_000_000L))
+                .prepareOpening(SUITE_ID, "preprod", "abcd", "addr_test1qwallet", BigInteger.valueOf(2_000_000L))
 
         assertEquals(SUITE_ID, observations.openedSuite)
         assertEquals("abcd", observations.preparedKeyHash)

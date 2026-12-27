@@ -40,22 +40,35 @@ class ObservationPublisher {
         return observer.observe(suiteId)
     }
 
-    UnsignedTransaction prepare(String suiteId, String networkName, String publisherKeyHash) {
-        return oracleService.preparePublish(requestFor(suiteId, networkName, publisherKeyHash))
+    UnsignedTransaction prepare(String suiteId, String networkName, String publisherKeyHash,
+                                String publisherAddress) {
+        return oracleService.preparePublish(requestFor(suiteId, networkName, publisherKeyHash,
+                requireWallet(publisherAddress, "publish")))
     }
 
     SubmittedTransaction publish(String suiteId, String networkName) {
-        return platformPublisher.publish(requestFor(suiteId, networkName, ourKeyHash(networkName, "publish an")))
+        return platformPublisher.publish(
+                requestFor(suiteId, networkName, ourKeyHash(networkName, "publish an"), null))
     }
 
     UnsignedTransaction prepareOpening(String suiteId, String networkName, String publisherKeyHash,
-                                       BigInteger oracleLovelace) {
-        return oracleService.prepareBootstrap(openingFor(suiteId, networkName, publisherKeyHash, oracleLovelace))
+                                       String publisherAddress, BigInteger oracleLovelace) {
+        return oracleService.prepareBootstrap(openingFor(suiteId, networkName, publisherKeyHash,
+                requireWallet(publisherAddress, "open a feed"), oracleLovelace))
     }
 
     SubmittedTransaction open(String suiteId, String networkName, BigInteger oracleLovelace) {
-        return platformPublisher.bootstrap(
-                openingFor(suiteId, networkName, ourKeyHash(networkName, "open a feed for an"), oracleLovelace))
+        return platformPublisher.bootstrap(openingFor(suiteId, networkName,
+                ourKeyHash(networkName, "open a feed for an"), null, oracleLovelace))
+    }
+
+    private static String requireWallet(String publisherAddress, String what) {
+        if (!publisherAddress?.trim()) {
+            throw new IllegalArgumentException("An unsigned transaction is paid for by the wallet that will sign " +
+                    "it, so publisherAddress is required to ${what}; to let this deployment pay and sign with its " +
+                    "own key, post to the route without /transaction")
+        }
+        return publisherAddress.trim()
     }
 
     private String ourKeyHash(String networkName, String what) {
@@ -72,21 +85,24 @@ class ObservationPublisher {
     }
 
     private BootstrapRequest openingFor(String suiteId, String networkName, String publisherKeyHash,
-                                        BigInteger oracleLovelace) {
+                                        String publisherAddress, BigInteger oracleLovelace) {
         SuiteObservation observation = observer.observe(suiteId)
         return new BootstrapRequest(
                 network: networkName,
                 publisherKeyHash: publisherKeyHash,
+                publisherAddress: publisherAddress,
                 contributorId: requireContributor(),
                 payload: payloadFor(observation),
                 oracleLovelace: oracleLovelace)
     }
 
-    private PublishRequest requestFor(String suiteId, String networkName, String publisherKeyHash) {
+    private PublishRequest requestFor(String suiteId, String networkName, String publisherKeyHash,
+                                      String publisherAddress) {
         SuiteObservation observation = observer.observe(suiteId)
         return new PublishRequest(
                 network: networkName,
                 publisherKeyHash: publisherKeyHash,
+                publisherAddress: publisherAddress,
                 oracleUtxo: feedOutputFor(observation, networkName, publisherKeyHash),
                 contributorId: requireContributor(),
                 payload: payloadFor(observation))

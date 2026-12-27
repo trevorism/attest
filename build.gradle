@@ -72,6 +72,7 @@ dependencies {
 
     testImplementation 'com.trevorism:test-result-events:0.3.0'
     acceptanceImplementation 'io.cucumber:cucumber-groovy:6.10.4'
+    acceptanceImplementation 'com.trevorism:secure-http-utils:3.4.0'
 }
 
 application {
@@ -104,6 +105,10 @@ appengine {
 
 test {
     systemProperty ("trevorism.test.event", findProperty("trevorism.test.event") == "enabled" ? project.name : null)
+}
+
+tasks.named("cucumber", JavaExec) {
+    classpath += configurations.acceptanceRuntimeClasspath
 }
 
 processResources {
