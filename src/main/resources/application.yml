@@ -17,7 +17,11 @@ micronaut:
         mapping: /swagger-ui/**
 billing:
   url: https://billing.trade.trevorism.com
+testing:
+  url: https://testing.trevorism.com
 cardano:
+  observation:
+    contributor-id: ''
   publisher:
     secret-resource: ''
 netty:
