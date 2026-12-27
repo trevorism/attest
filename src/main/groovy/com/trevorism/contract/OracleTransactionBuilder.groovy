@@ -45,6 +45,7 @@ class OracleTransactionBuilder {
                 .payToContract(contract.oracleAddress(network),
                         [Amount.lovelace(lovelace), Amount.asset(feedUnit(datum.feedId), BigInteger.ONE)],
                         AttestationDatumCodec.toPlutusData(datum))
+                .attachMetadata(AttestationMetadataCodec.forPayload(context.payload))
         collectFunding(scriptTx, context.fundingUtxos)
 
         Transaction unsigned = sign(network, scriptTx, context.publisherAddress).build()
@@ -68,6 +69,7 @@ class OracleTransactionBuilder {
                         [Amount.lovelace(lovelaceOf(context.oracleUtxo)), Amount.asset(feedUnit(next.feedId), BigInteger.ONE)],
                         AttestationDatumCodec.toPlutusData(next))
                 .attachSpendingValidator(contract.oracleScript)
+                .attachMetadata(AttestationMetadataCodec.forPayload(context.payload))
         collectFunding(scriptTx, context.fundingUtxos)
 
         Transaction unsigned = sign(network, scriptTx, context.publisherAddress)
