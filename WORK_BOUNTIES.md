@@ -29,7 +29,7 @@ and they are not equally hard:
 | question | answered by | notes |
 |---|---|---|
 | is the owner legitimate? | **the escrow** | money locked in the validator is a credible commitment: the funder cannot renege or pay less, and needs no identity. The money is the proof |
-| is the solution legitimate? | **the tracker's maintainers**, optionally backed by checks | someone has to judge; this puts judgment with the people who own the work and decide what is accepted, and says so |
+| is the solution legitimate? | **the project's maintainers**, optionally backed by checks | someone has to judge. The funder chooses to rely on the people who own the work and decide what is accepted, and the lock form says so |
 | is the solver legitimate? | **the solver's own wallet**, authenticated by the code host | this is attribution, not identity: what matters is which key is paid for this contribution, not who the person is |
 
 Everyone a payout depends on, and what bounds them:
@@ -37,7 +37,7 @@ Everyone a payout depends on, and what bounds them:
 | trusted | for | bounded by |
 |---|---|---|
 | the escrow validator | settlement | its code |
-| the maintainers | an accepted contribution really resolves the item | their opt-in; public evidence on every payout |
+| the maintainers | an accepted contribution really resolves the item | the funder's choice of project; public evidence on every payout |
 | the tracker and code host (GitHub, Jira) | the item's state, who authored the contribution and the payout claim | — |
 | the solver's wallet | the payout address | a signature only that wallet can make |
 | the oracle (Trevorism) | reporting all of the above faithfully | public evidence; later, a dispute window |
@@ -49,17 +49,18 @@ Everyone a payout depends on, and what bounds them:
 | who names the payee | **the solver**, by signing a payout claim on their own contribution; the oracle verifies it | the funder at lock: excludes open bounties. The oracle from an identity registry: needs an account system, and a registry anyone can write is a theft vector |
 | what "solved" means | a work item reaches a resolved state, linked to an accepted contribution with an author | "the commit that turned the suite green": a merge, a dependency bump or a flaky test can claim it |
 | how solvers prove they are owed | a **signed claim** posted on the contribution, from the wallet to be paid | linked accounts in auth and billing: kept as the account-based alternative below |
-| how maintainers opt in | **installing the provider's integration** (the GitHub App on a repository, the Jira app on a site): an action only maintainers can take, which also delivers events | a committed file alone: consent without any way to hear about changes. A committed file remains for optional settings |
-| how changes reach us | **provider webhooks for speed; an hourly reconciliation through the schedule service for correctness** | polling only: slow. Webhooks only: one dropped delivery strands a payout |
+| whether maintainers must agree | **permissionless**: anyone can fund any public item; maintainers can **opt out**, for a whole project or a single item | installing an app: too onerous to adopt. A label or committed file to opt in: makes every bounty wait on a maintainer acting first |
+| how changes reach us | **the solver's own check from the claim page, an hourly reconciliation through the schedule service, and webhooks wherever a maintainer chooses to add one** | app webhooks: need an installation. Webhooks only: one dropped delivery strands a payout |
 | which providers shape the contract | **GitHub and Jira**, deliberately different; GitHub implemented first | GitHub alone: GitHub-shaped assumptions, such as an issue and its fix living in one system, would leak into the contract |
-| tracker visibility | **public trackers only in v1** | private trackers: a payout's evidence must be auditable by anyone |
+| tracker visibility | **public trackers only in v1** | private trackers: a payout's evidence must be auditable by anyone, and permissionless reading needs public data |
+| announcing a bounty on the item | **no**; open bounties are listed on the escrow board | a comment on the issue: unsolicited, on a project that never asked |
 | how many oracles | one oracle attests resolution and payee together | a separate attribution oracle: a second reference input, datum field and script address on every claim, for a trust split worth nothing while Trevorism runs both |
 | where providers live | a new neutral **work** service | inside attest: the service holding the hot key would grow provider integrations and their credentials |
 | feed granularity | **one feed per work item** | one feed per tracker: see *Feed lifecycle* |
 | suite bounties | retired as a product; suite attestations kept as gates | kept: they pay for a state, not for work |
-| no claim posted yet | hold until the deadline, notify once, settle when the claim appears | a fallback payee: it rewards stalling |
+| no claim posted yet | hold until the deadline, notify the solver once, settle when the claim appears | a fallback payee: it rewards stalling |
 | maintainers solving their own issues | allowed, and disclosed to the funder | banned: it penalises the people most likely to do the work |
-| reopened items | a resolution is final once attested | a settling window: delays every honest payout to guard against a maintainer failure the opt-in already assigns to maintainers |
+| reopened items | a resolution is final once attested | a settling window: delays every honest payout to guard against a maintainer failure the funder chose to accept |
 
 ## Architecture: three neutral pieces
 
@@ -69,7 +70,7 @@ Everyone a payout depends on, and what bounds them:
   GitHub ─┐                            observes "item resolved by            locks bounties against
   Jira   ─┼─ adapters ─► one shape ─►  contribution C, author A";            work feeds; refuses
   ...    ─┘                            verifies A's signed payout claim;     resolved items and
-                                       attests on chain                      trackers that never opted in
+                                       attests on chain                      projects that opted out
 ```
 
 Adding a provider means a new adapter in the work service. **attest, escrow and the contracts never
@@ -77,19 +78,21 @@ change to support a new provider**, and there is no identity system to extend.
 
 ### 1. Work source: the `work` service
 
-The analogue of `testing`. `testing` turns many CI systems into one "suite passed" shape; `work`
+The analogue of `testing`. `testing` turns many CI systems into one "item passed" shape; `work`
 turns many trackers into one "item resolved" shape.
 
 It owns:
 
-- **Trackers.** A source of work: a GitHub repository, a Jira project. A tracker accepts bounties
-  only while its maintainers have opted in; see *Tracker connections*.
-- **Work items.** An item someone has put a bounty on, registered on first use with a registry id.
-  The canonical reference is provider-qualified: `github:trevorism/attest#42`,
-  `jira:trevorism.atlassian.net/TREV-123`.
+- **Work items.** Any public item someone has put a bounty on, registered when its first bounty is
+  locked, with a registry id. The canonical reference is provider-qualified:
+  `github:trevorism/attest#42`, `jira:trevorism.atlassian.net/TREV-123`. Nobody registers a project
+  first; a project only matters if it has opted out.
 - **Adapters**, in the two roles described under *Tracker connections*.
-- **Webhook ingestion.** Provider webhooks are verified against each provider's signature scheme
-  and normalized into one `workResolved` event on the Trevorism event bus.
+- **Webhook ingestion**, for projects whose maintainers choose to add a webhook. Deliveries are
+  verified against each provider's signature scheme and normalized into one `workResolved` event
+  on the Trevorism event bus.
+- **A bot account** for the one comment the system ever posts: telling a solver, on their own
+  contribution, that their claim is missing.
 
 ## Tracker connections
 
@@ -101,10 +104,14 @@ repository; Jira holds issues but no code at all.
 
 | capability | why it is needed | required |
 |---|---|---|
-| **consent** | proof the maintainers agreed, by an action only they can take | yes |
 | **read** | the item's state; the accepted contribution and its author, by immutable account id; the contribution's comments with their authors and edit status, for signed claims | yes |
-| **events** | hearing promptly that an item resolved or a claim was posted | webhooks, backed by the hourly reconciliation |
+| **opt-out** | a way for maintainers to refuse bounties, by an action only they can take, that anyone can read | yes |
+| **events** | hearing promptly that an item resolved or a claim was posted | the solver's check and the hourly reconciliation always; webhooks where a maintainer adds one |
 | **notify** | telling a solver their claim is missing | optional |
+
+Because v1 is public-only, **reading needs no installation**: public items, contributions and
+comments are read with the platform's own credentials. Nothing is installed or granted by the
+projects bounties are placed on.
 
 **Authorship must be provable.** A provider qualifies for signed claims only if it can show a claim
 was written by the contribution's author and never altered. Two kinds of proof both qualify:
@@ -116,15 +123,14 @@ states the requirement, not the mechanism.
 
 Designing against Jira exposes an assumption GitHub hides: that an item and its fix live in the
 same system. In Jira the item is a Jira issue, but the work is usually a pull request in a code
-host, linked through Jira's development panel. So adapters play two roles:
+host. So adapters play two roles:
 
 ```
 tracker adapter   (where items live)
-  consent(tracker)        -> granted?, settings
+  optedOut(item)          -> whether the project or the item refuses bounties
   describe(item)          -> { title, url, state }
   resolution(item)        -> null while unresolved, otherwise
                              { resolvedAt, contribution: "<provider>:<reference>" }
-  notify(item, message)
 
 contribution adapter   (where work lives)
   contribution(ref)       -> { accepted, author: "<provider>:<immutable account id>", url }
@@ -133,52 +139,58 @@ contribution adapter   (where work lives)
 ```
 
 GitHub plays both roles: an issue resolves to a pull request in the same repository. Jira plays only
-the tracker role, and resolves to a contribution in whichever code host its development panel
-links: GitHub first, GitLab or Bitbucket later. The solver is identified, and the claim read, in the
-contribution's provider, so a Jira bounty fixed by a GitHub pull request is paid on a claim posted
-on that pull request.
+the tracker role, and resolves to a contribution in a code host: GitHub first, GitLab or Bitbucket
+later. The solver is identified, and the claim read, in the contribution's provider, so a Jira
+bounty fixed by a GitHub pull request is paid on a claim posted on that pull request.
 
-Jira work with no code behind it (design, documentation, operations) can opt in to **assignee
-mode**, where the Jira issue is its own contribution, the assignee is the solver, and the claim is
-a comment by the assignee. It is weaker, because anyone with edit rights on the issue can change the
-assignee, so it is off unless a tracker enables it.
+Jira work with no code behind it (design, documentation, operations) can use **assignee mode**,
+where the Jira issue is its own contribution, the assignee is the solver, and the claim is a comment
+by the assignee. It is weaker, because anyone with edit rights on the issue can change the
+assignee, so the funder must choose it explicitly when locking.
 
 ### The two design targets
 
 | | GitHub (implemented first) | Jira |
 |---|---|---|
-| consent | installing the **Trevorism Bounties GitHub App** on the repository, which only its admins can do; an optional committed `.github/trevorism-bounties.yml` carries settings, such as requiring CI checks | installing the **Trevorism Bounties app** on the site, which only site admins can do, then enabling it per project |
-| events | app webhooks, signed with the app's secret: issue closed, pull request merged, comment created or edited | app events: issue transitioned, comment created or updated |
-| resolved when | the issue is closed by a merged pull request | the issue is in a done-category status with a resolution, and its development panel links an accepted contribution |
-| read | installation token: the issue's closing pull request, the PR author's numeric id, comments with their author id and `lastEditedAt` | app credentials: status category, resolution and its date, development-panel links, comments with author account id and `created`/`updated` for assignee mode |
-| notify | a comment posted as the app | a comment posted as the app |
+| opt-out | a committed `.github/trevorism-bounties.yml` reading `bounties: closed` on the default branch closes the repository; a `no-bounty` label closes one issue. Both need write or triage rights | a `bounties: closed` marker in the project description, which only project admins can edit, closes the project; a `no-bounty` label closes one issue |
+| events | the solver's check; the hourly reconciliation; a repository webhook if a maintainer adds one | the solver's check; the hourly reconciliation; a webhook if a site admin adds one |
+| resolved when | the issue is closed by a merged pull request | the issue is in a done-category status with a resolution, and is linked to an accepted contribution |
+| finding the contribution | the issue's closing pull request | the development panel, where it is publicly readable; otherwise a merged pull request that references the issue's full URL |
+| read | public REST and GraphQL with the platform's token: the closing pull request, its author's numeric id, comments with author id and `lastEditedAt` | public REST: status category, resolution and its date, development-panel links, comments with author account id and `created`/`updated` for assignee mode |
+| notify | a comment from the bot account on the solver's pull request | through the contribution's code host; none in assignee mode, where outsiders usually cannot comment |
 | solver identity | `github:<numeric account id>` | the contribution's provider, e.g. `github:<id>`; `jira:<accountId>` in assignee mode |
 
-Other providers fit the same contract: GitLab and Bitbucket through project webhooks and access
-tokens or their app models, Gitea and Forgejo through webhooks, and Radicle through author-signed
-authorship.
+Other providers fit the same contract: GitLab, Bitbucket, Gitea and Forgejo through their public
+APIs, committed opt-out files and optional webhooks, and Radicle through author-signed authorship.
 
-### Events: webhooks for speed, the schedule for correctness
+### Events: the solver, the schedule, and optional webhooks
 
-- **Push.** Each integration delivers webhooks to `work`, which verifies the provider's signature
-  and emits `workResolved`. attest subscribes and refreshes, exactly as it does for `testResult`.
+- **The solver's check.** After posting their signed claim, the solver presses "check now" on
+  escrow's claim page, which asks attest to check that item immediately: read the resolution,
+  verify the claim, attest, settle. The person who wants paying is the event, and they are
+  motivated to fire it. The funder can press it too. Like `refresh`, the route is open, and costs
+  no more than a refresh.
 - **Reconciliation.** An hourly task on the platform's `schedule` service calls attest's refresh for
-  each network. For every open work bounty, attest asks `work` for the item's current resolution,
-  which reads the provider. A dropped or delayed webhook therefore holds up a payout by at most an
-  hour and never loses it. The cost is bounded: only items with open bounties are read, and the
-  `schedule` service already runs hourly tasks this way for other services.
+  each network. For every open work bounty, attest asks `work` for the item's current resolution.
+  Nothing depends on anyone pressing a button: an unclaimed resolution is found within the hour.
+  The cost is bounded, because only items with open bounties are read, and `schedule` already runs
+  hourly tasks this way for other services.
+- **Webhooks**, where a maintainer adds one, only make it faster. They are never required.
 
 ### Public trackers only, in v1
 
 A payout's evidence, the resolving contribution and the claim comment, must be auditable by anyone.
-That is what bounds the maintainers' and the oracle's trust. A private repository or Jira project
-cannot offer that, so v1 accepts public trackers only.
+That is what bounds the maintainers' and the oracle's trust, and it is what lets the platform read
+an item without anything being installed. A private repository or Jira project offers neither, so v1
+accepts public trackers only.
 
-### Uninstalling
+### Opting out
 
-Removing the integration stops new bounties on that tracker. Bounties already locked still settle
-under the terms they were locked with: their items stay readable through the provider's public API,
-and the hourly reconciliation stands in for the webhooks that stop arriving.
+- **Checked at lock time.** Escrow refuses a bounty on a project or item that has opted out.
+- **Existing bounties still settle** under the terms they were locked with: funders and solvers
+  committed before the opt-out, and solvers may already be working.
+- **Opting out also stops the system's one comment**: no claim reminders are posted in a project
+  that has refused bounties.
 
 ## The signed payout claim
 
@@ -224,8 +236,8 @@ What it still trusts: that the code host reports authorship truthfully, and that
 account there is not compromised. A compromised account can post a claim, as it could under any
 account-based design.
 
-The escrow UI offers a page for this: connect a wallet, enter the contribution, sign, and copy the
-comment to paste.
+The escrow UI offers a page for this: connect a wallet, enter the contribution, sign, copy the
+comment to paste, then press "check now".
 
 ## Oracle: attest, unchanged contracts
 
@@ -263,8 +275,8 @@ validator.
 
 Gates are optional checks applied before the oracle attests, never encoded on chain.
 
-- **v1: the code host's checks are green on the merge commit**, required by the tracker's settings
-  or by the funder.
+- **v1: the code host's checks are green on the merge commit**, required by the funder when
+  locking.
 - **Later: an acceptance test as the specification.** The funder names a test that fails today; the
   bounty pays when an accepted contribution makes it pass. That turns "is the solution legitimate?"
   into something largely checkable, and makes suite attestations meaningful again as evidence of
@@ -297,23 +309,22 @@ fee terms in escrow config already make a one-line change.
 
 ## Flow, end to end
 
-1. **Opt in.** A maintainer installs the Trevorism Bounties integration on a public tracker: the
-   GitHub App on a repository, or the Jira app on a site.
-2. **Lock.** A funder picks an item from an opted-in tracker in escrow's lock form, which shows the
-   item's title and link from `work`, and states: "Paid to whoever's accepted contribution resolves
-   this. The maintainers decide what is accepted, including their own work." **Escrow refuses an
-   item that is already resolved**, since its resolution predates the bounty and can never pay, and
-   refuses trackers that have not opted in. Otherwise it registers the item with `work`
-   (idempotent) and locks against `work:<id>`, subject = id, required = `resolved`, paying the
-   settlement fee.
-3. **Solve.** Someone opens a contribution and posts their signed payout claim on it, at any time
+1. **Lock.** A funder picks any public item in escrow's lock form, which shows the item's title and
+   link from `work`, and states: "Paid to whoever's accepted contribution resolves this. The
+   project's maintainers decide what is accepted, including their own work, and have not
+   necessarily agreed to this bounty." **Escrow refuses an item that is already resolved**, since
+   its resolution predates the bounty and can never pay, and refuses projects and items that have
+   opted out. Otherwise it registers the item with `work` (idempotent) and locks against
+   `work:<id>`, subject = id, required = `resolved`, paying the settlement fee. The bounty appears
+   on the escrow board, where solvers find it.
+2. **Solve.** Someone opens a contribution and posts their signed payout claim on it, at any time
    before the deadline.
-4. **Accept.** A maintainer merges it, resolving the item.
-5. **Trigger.** attest refreshes on `workResolved` (an item resolved or a claim posted), on the
-   existing `testResult`, and on the hourly reconciliation.
-6. **Attest.** attest observes the resolution, verifies the author's claim, and opens the item's
+3. **Accept.** A maintainer merges it, resolving the item.
+4. **Check.** The solver presses "check now"; otherwise the hourly reconciliation, or a webhook
+   where one exists, gets there.
+5. **Attest.** attest observes the resolution, verifies the author's claim, and opens the item's
    feed with that attestation.
-7. **Settle.** The sweeper claims; the reward goes to the solver's signed address. attest retires
+6. **Settle.** The sweeper claims; the reward goes to the solver's signed address. attest retires
    the feed once no open bounty depends on it.
 
 ## Rules for the cases that need one
@@ -331,10 +342,10 @@ harness for the settlement path. Then they leave the lock form. Suite attestatio
 
 ### A solver who has not posted a claim
 
-- attest declines, naming the missing claim, and `work` posts **one** comment on the contribution:
-  the amount, the deadline, and a link to the escrow page that prepares a claim.
-- Posting the claim fires a webhook, so the refresh follows within moments; at worst the hourly
-  reconciliation picks it up.
+- attest declines, naming the missing claim, and `work`'s bot posts **one** comment on the solver's
+  own contribution: the amount, the deadline, and a link to the escrow page that prepares a claim.
+  Nothing is posted in a project that has opted out.
+- Once the claim is posted, the solver's "check now", or the hourly reconciliation, settles it.
 - If no valid claim appears before the deadline, the funder can refund. The deadline is the
   funder's promise window; funders who expect slow solvers set longer deadlines.
 - The bounty never falls back to another payee. A fallback would reward stalling.
@@ -344,20 +355,17 @@ harness for the settlement path. Then they leave the lock form. Suite attestatio
 Allowed. Maintainers fixing issues in their own project is legitimate work, and they are the people
 most likely to do it. The risk worth naming is not self-merging but accepting a token contribution
 that "resolves" an item without solving it. That is a failure of maintainer integrity, which is
-exactly the trust a funder accepts by choosing a tracker, and which installing the integration
-makes an explicit decision by the maintainers. The lock form states it plainly, and every payout's
-evidence links make abuse public and attributable. An "exclude maintainers" option can follow if
-funders ask for it.
+exactly the trust a funder accepts by choosing a project. The lock form states it plainly, and every
+payout's evidence links make abuse public and attributable. An "exclude maintainers" option can
+follow if funders ask for it.
 
 ### Reopened items
 
 A resolution is final once attested, and what counts is the item's state when attest observes it.
 
 - **Reopened before attest observes:** the item is unresolved and nothing is published.
-  Event-driven processing keeps that window to seconds.
 - **Reopened after a payout:** final. Cardano cannot claw back, and a settling window would delay
-  every honest payout to guard against a maintainer failure that the opt-in already assigns to
-  maintainers.
+  every honest payout to guard against a maintainer failure the funder chose to accept.
 - **Reopened and resolved again by someone else:** a bounty opened after the first resolution pays
   the second solver. The feed takes an update with a later time, or is minted again if it was
   retired. Bounties settled by the first resolution stay settled.
@@ -383,6 +391,7 @@ It should be closed as hardening, but it is not on the work bounties' critical p
   which an attestation can be challenged against a bond before it settles, escalating to an
   arbiter, as UMA and Kleros do.
 - **Private trackers**, whose evidence nobody outside can audit.
+- **Announcing bounties on items.** Discovery is the escrow board.
 - **Funder-chosen attribution oracles.** The neutral pieces allow a second operator later without
   rework.
 - **Acceptance tests as the specification**, until `testing` records per-test results with commit
@@ -394,16 +403,18 @@ It should be closed as hardening, but it is not on the work bounties' critical p
 Each step depends on the one before it. Preprod only, as everything else is.
 
 1. **Work service, GitHub.** The two adapter roles defined against both GitHub and Jira, with
-   GitHub implementing both; the Trevorism Bounties GitHub App, created once by Trevorism, for
-   consent, webhooks, reads and notifications; webhook verification emitting `workResolved`; and
-   the hourly reconciliation task on the `schedule` service.
-2. **attest.** The generic work observer, signed-claim verification, the feed lifecycle (open on
-   first attestation, retire when unreferenced), a subscription to `workResolved`, and no
-   observation age limit for work.
-3. **escrow.** The tracker and item picker, the maintainer disclosure, refusing resolved items and
-   trackers that never opted in, and the page that prepares a signed claim.
+   GitHub implementing both through its public API; opt-out detection (committed file and
+   `no-bounty` label); the bot account for claim reminders; optional webhook ingestion emitting
+   `workResolved`; and the hourly reconciliation task on the `schedule` service.
+2. **attest.** The generic work observer, signed-claim verification, the per-item "check now"
+   route, the feed lifecycle (open on first attestation, retire when unreferenced), a subscription
+   to `workResolved`, and no observation age limit for work.
+3. **escrow.** The item picker for any public item, the maintainer disclosure, refusing resolved
+   and opted-out items, open bounties on the board, and the page that prepares a signed claim and
+   offers "check now".
 4. **Retire suite bounties** from the lock form, keeping suite attestations as gates.
-5. **Jira.** The tracker adapter and the Jira app, resolving to GitHub contributions through the
-   development panel; assignee mode for non-code work.
+5. **Jira.** The tracker adapter, resolving to GitHub contributions through the development panel
+   or URL references, opt-out through the project description and labels, and assignee mode for
+   non-code work.
 6. **Later:** a dispute window for attestations, acceptance tests as the specification, more
    providers, and the account-based alternative if solvers without wallets matter.
