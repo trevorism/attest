@@ -22,6 +22,7 @@ import com.trevorism.model.UtxoReference
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertFalse
 import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
@@ -538,5 +539,12 @@ class OracleServiceTest {
     @Test
     void testListingRequiresAKnownNetwork() {
         assertThrows(IllegalArgumentException) { serviceHolding([]).listFeeds("testnet-3", PUBLISHER_KEY_HASH) }
+    }
+
+    @Test
+    void testInstructionsDoNotClaimThisDeploymentIsKeyless() {
+        assertFalse(OracleService.SIGN_AND_SUBMIT.contains("never holds a key"))
+        assertTrue(OracleService.SIGN_AND_SUBMIT.contains("/api/oracle/submit"))
+        assertTrue(OracleService.SIGN_AND_SUBMIT.contains("/api/oracle/publisher"))
     }
 }

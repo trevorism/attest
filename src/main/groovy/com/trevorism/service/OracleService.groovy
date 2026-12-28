@@ -29,7 +29,8 @@ import jakarta.inject.Singleton
 class OracleService {
 
     static final String SIGN_AND_SUBMIT =
-            "Sign this CBOR with the publisher wallet and submit it to the network; the service never holds a key"
+            "Sign this CBOR with the publisher wallet, then post it to /api/oracle/submit; this deployment " +
+                    "signs only as the publisher at /api/oracle/publisher, never on another publisher's behalf"
 
     private final UtxoResolver resolver
     private final ContributorRegistry contributors
