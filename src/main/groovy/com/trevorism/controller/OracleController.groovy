@@ -14,6 +14,7 @@ import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
 import com.trevorism.service.OracleService
 import com.trevorism.service.PlatformPublisher
+import com.trevorism.service.PublishingPolicy
 import com.trevorism.service.TransactionSubmitter
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.MediaType
@@ -31,11 +32,14 @@ class OracleController {
     private final OracleService oracleService
     private final TransactionSubmitter submitter
     private final PlatformPublisher platformPublisher
+    private final PublishingPolicy policy
 
-    OracleController(OracleService oracleService, TransactionSubmitter submitter, PlatformPublisher platformPublisher) {
+    OracleController(OracleService oracleService, TransactionSubmitter submitter,
+                     PlatformPublisher platformPublisher, PublishingPolicy policy) {
         this.oracleService = oracleService
         this.submitter = submitter
         this.platformPublisher = platformPublisher
+        this.policy = policy
     }
 
     @Tag(name = "Oracle Operations")
@@ -90,7 +94,10 @@ class OracleController {
     @Operation(summary = "The oracle identity this deployment can sign as, and the address to fund so it can pay its own fees")
     @Get(value = "/publisher", produces = MediaType.APPLICATION_JSON)
     PublisherIdentity publisher(@QueryValue(defaultValue = "preprod") String network) {
-        return platformPublisher.identity(network)
+        PublisherIdentity identity = platformPublisher.identity(network)
+        identity.minBountyLovelace = policy.minBountyLovelace.longValue()
+        identity.minPublishIntervalMillis = policy.minPublishIntervalMillis
+        return identity
     }
 
     @Tag(name = "Platform Oracle")

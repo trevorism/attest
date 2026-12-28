@@ -6,6 +6,7 @@ import com.trevorism.model.SuiteObservation
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.AttestationRefresher
 import com.trevorism.service.ObservationPublisher
+import com.trevorism.service.PublishingPolicy
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
@@ -76,7 +77,7 @@ class ObservationControllerTest {
         String refreshedNetwork
 
         StubAttestationRefresher() {
-            super(null, null, null, null, 5_000_000L, 3_600_000L, 3)
+            super(null, null, null, null, new PublishingPolicy(5_000_000L, 3_600_000L, 3))
         }
 
         @Override

@@ -118,8 +118,8 @@ class AttestationRefresherTest {
         StubBountyBoard board = new StubBountyBoard(
                 options.containsKey("bounties") ? (List<OpenBounty>) options.bounties : [bounty()])
         int cap = options.containsKey("cap") ? (int) options.cap : 3
-        return [new AttestationRefresher(oracleService, platform, publisher, board, MIN_LOVELACE, MIN_INTERVAL, cap),
-                publisher]
+        PublishingPolicy policy = new PublishingPolicy(MIN_LOVELACE, MIN_INTERVAL, cap)
+        return [new AttestationRefresher(oracleService, platform, publisher, board, policy), publisher]
     }
 
     @Test

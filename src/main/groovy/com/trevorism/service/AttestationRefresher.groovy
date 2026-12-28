@@ -7,7 +7,6 @@ import com.trevorism.model.PublisherIdentity
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.SuiteObservation
 import groovy.transform.TypeChecked
-import io.micronaut.context.annotation.Value
 import jakarta.inject.Singleton
 
 @Singleton
@@ -18,22 +17,15 @@ class AttestationRefresher {
     private final PlatformPublisher platformPublisher
     private final ObservationPublisher publisher
     private final BountyBoard bountyBoard
-    private final BigInteger minBountyLovelace
-    private final long minPublishIntervalMillis
-    private final int maxFeedsPerRefresh
+    private final PublishingPolicy policy
 
     AttestationRefresher(OracleService oracleService, PlatformPublisher platformPublisher,
-                         ObservationPublisher publisher, BountyBoard bountyBoard,
-                         @Value('${cardano.observation.min-bounty-lovelace:5000000}') long minBountyLovelace,
-                         @Value('${cardano.observation.min-publish-interval-millis:3600000}') long minPublishInterval,
-                         @Value('${cardano.observation.max-feeds-per-refresh:3}') int maxFeedsPerRefresh) {
+                         ObservationPublisher publisher, BountyBoard bountyBoard, PublishingPolicy policy) {
         this.oracleService = oracleService
         this.platformPublisher = platformPublisher
         this.publisher = publisher
         this.bountyBoard = bountyBoard
-        this.minBountyLovelace = BigInteger.valueOf(minBountyLovelace)
-        this.minPublishIntervalMillis = minPublishInterval
-        this.maxFeedsPerRefresh = maxFeedsPerRefresh
+        this.policy = policy
     }
 
     AttestationRefresh refresh(String networkName) {
@@ -64,9 +56,9 @@ class AttestationRefresher {
                     "refresh again now that the feed has moved").toString())
             return
         }
-        if (answer.published.size() >= maxFeedsPerRefresh) {
+        if (answer.published.size() >= policy.maxFeedsPerRefresh) {
             answer.declined.add(("${name} was not reached; this call publishes at most " +
-                    "${maxFeedsPerRefresh} feeds, so refresh again").toString())
+                    "${policy.maxFeedsPerRefresh} feeds, so refresh again").toString())
             return
         }
         LiveFeed current = feeds.find { LiveFeed feed -> feed.feedName == bounty.feedName }
@@ -93,7 +85,7 @@ class AttestationRefresher {
             return
         }
         String reason = AttestationDemand.declineReason(bounty, observation, current, now,
-                minBountyLovelace, minPublishIntervalMillis)
+                policy.minBountyLovelace, policy.minPublishIntervalMillis)
         if (reason) {
             answer.declined.add(reason)
             return
