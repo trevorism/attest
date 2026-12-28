@@ -19,9 +19,14 @@ billing:
   url: https://billing.trade.trevorism.com
 testing:
   url: https://testing.trevorism.com
+escrow:
+  url: https://escrow.trade.trevorism.com
 cardano:
   observation:
     contributor-id: github:trevorism
+    min-bounty-lovelace: 5000000
+    min-publish-interval-millis: 3600000
+    max-feeds-per-refresh: 3
   publisher:
     secret-resource: projects/trevorism-keys/secrets/attest-oracle-mnemonic/versions/latest
     max-observation-age-millis: 86400000

@@ -1,8 +1,10 @@
 package com.trevorism.controller
 
+import com.trevorism.model.AttestationRefresh
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.SuiteObservation
 import com.trevorism.model.UnsignedTransaction
+import com.trevorism.service.AttestationRefresher
 import com.trevorism.service.ObservationPublisher
 import org.junit.jupiter.api.Test
 
@@ -70,11 +72,42 @@ class ObservationControllerTest {
         }
     }
 
+    static class StubAttestationRefresher extends AttestationRefresher {
+        String refreshedNetwork
+
+        StubAttestationRefresher() {
+            super(null, null, null, null, 5_000_000L, 3_600_000L, 3)
+        }
+
+        @Override
+        AttestationRefresh refresh(String networkName) {
+            this.refreshedNetwork = networkName
+            return new AttestationRefresh(network: networkName, considered: 1,
+                    published: [new SubmittedTransaction("refreshtxid", networkName, true, null)])
+        }
+    }
+
+    static ObservationController controllerFor(StubObservationPublisher observations,
+                                               StubAttestationRefresher refresher = new StubAttestationRefresher()) {
+        return new ObservationController(observations, refresher)
+    }
+
+    @Test
+    void aRefreshPublishesWhereverAnOpenBountyPaysForIt() {
+        StubAttestationRefresher refresher = new StubAttestationRefresher()
+
+        AttestationRefresh answer = controllerFor(new StubObservationPublisher(), refresher).refresh("preprod")
+
+        assertEquals("preprod", refresher.refreshedNetwork)
+        assertEquals(1, answer.published.size())
+        assertEquals("refreshtxid", answer.published.first().transactionId)
+    }
+
     @Test
     void observingASuiteReportsWhatWouldBeAttestedTo() {
         StubObservationPublisher observations = new StubObservationPublisher()
 
-        SuiteObservation observed = new ObservationController(observations).observe(SUITE_ID)
+        SuiteObservation observed = controllerFor(observations).observe(SUITE_ID)
 
         assertEquals(SUITE_ID, observations.observedSuite)
         assertEquals(FEED_ID, observed.feedId)
@@ -85,7 +118,7 @@ class ObservationControllerTest {
     void preparingPassesThroughTheNetworkAndPublisherAsked() {
         StubObservationPublisher observations = new StubObservationPublisher()
 
-        UnsignedTransaction prepared = new ObservationController(observations)
+        UnsignedTransaction prepared = controllerFor(observations)
                 .prepare(SUITE_ID, "preview", "abcd", "addr_test1qwallet")
 
         assertEquals(SUITE_ID, observations.preparedSuite)
@@ -98,7 +131,7 @@ class ObservationControllerTest {
     void preparingWithoutAPublisherLeavesItForTheServiceToResolve() {
         StubObservationPublisher observations = new StubObservationPublisher()
 
-        new ObservationController(observations).prepare(SUITE_ID, "preprod", null, "addr_test1qwallet")
+        controllerFor(observations).prepare(SUITE_ID, "preprod", null, "addr_test1qwallet")
 
         assertEquals(null, observations.preparedKeyHash)
     }
@@ -107,7 +140,7 @@ class ObservationControllerTest {
     void openingAFeedCarriesTheLovelaceToParkAtTheOracle() {
         StubObservationPublisher observations = new StubObservationPublisher()
 
-        UnsignedTransaction prepared = new ObservationController(observations)
+        UnsignedTransaction prepared = controllerFor(observations)
                 .prepareOpening(SUITE_ID, "preprod", "abcd", "addr_test1qwallet", BigInteger.valueOf(2_000_000L))
 
         assertEquals(SUITE_ID, observations.openedSuite)
@@ -120,7 +153,7 @@ class ObservationControllerTest {
     void thePlatformCanOpenTheFeedItself() {
         StubObservationPublisher observations = new StubObservationPublisher()
 
-        SubmittedTransaction submitted = new ObservationController(observations)
+        SubmittedTransaction submitted = controllerFor(observations)
                 .open(SUITE_ID, "preprod", null)
 
         assertEquals(SUITE_ID, observations.openedSuite)
@@ -132,7 +165,7 @@ class ObservationControllerTest {
     void publishingAsksThePlatformOracleToSignAndBroadcast() {
         StubObservationPublisher observations = new StubObservationPublisher()
 
-        SubmittedTransaction submitted = new ObservationController(observations).publish(SUITE_ID, "preprod")
+        SubmittedTransaction submitted = controllerFor(observations).publish(SUITE_ID, "preprod")
 
         assertEquals(SUITE_ID, observations.publishedSuite)
         assertEquals("preprod", observations.publishedNetwork)

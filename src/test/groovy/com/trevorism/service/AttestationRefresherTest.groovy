@@ -1,0 +1,247 @@
+package com.trevorism.service
+
+import com.trevorism.model.AttestationRefresh
+import com.trevorism.model.LiveFeed
+import com.trevorism.model.OpenBounty
+import com.trevorism.model.OracleScript
+import com.trevorism.model.PublisherIdentity
+import com.trevorism.model.SubmittedTransaction
+import com.trevorism.model.SuiteObservation
+import org.junit.jupiter.api.Test
+
+import static com.trevorism.service.AttestationDemandTest.FEED_ID
+import static com.trevorism.service.AttestationDemandTest.MIN_INTERVAL
+import static com.trevorism.service.AttestationDemandTest.OUR_POLICY
+import static com.trevorism.service.AttestationDemandTest.SOMEONE_ELSES_POLICY
+import static com.trevorism.service.AttestationDemandTest.SUITE_ID
+import static com.trevorism.service.AttestationDemandTest.bounty
+import static com.trevorism.service.AttestationDemandTest.observation
+import static com.trevorism.service.AttestationDemandTest.onChain
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
+class AttestationRefresherTest {
+
+    static final String OUR_KEY_HASH = "1752bc1f33e07550b9a92ca694669b28046ec0acc62d4ea75fff2bf0"
+    static final long MIN_LOVELACE = 5_000_000L
+
+    static class StubOracleService extends OracleService {
+        List<LiveFeed> feeds
+
+        StubOracleService(List<LiveFeed> feeds) {
+            super(new UtxoResolver(), null, "", ValidityWindow.DEFAULT_MAX_OBSERVATION_AGE_MILLIS)
+            this.feeds = feeds
+        }
+
+        @Override
+        OracleScript describe(String networkName, String publisherKeyHash) {
+            return new OracleScript(networkName, publisherKeyHash, "addr_test1w", "aa".repeat(28), OUR_POLICY)
+        }
+
+        @Override
+        List<LiveFeed> listFeeds(String networkName, String publisherKeyHash) {
+            return feeds
+        }
+    }
+
+    static class StubPlatformPublisher extends PlatformPublisher {
+        boolean configured
+        String problem
+
+        StubPlatformPublisher(boolean configured = true, String problem = null) {
+            super(null, null, null)
+            this.configured = configured
+            this.problem = problem
+        }
+
+        @Override
+        PublisherIdentity identity(String networkName) {
+            return new PublisherIdentity(configured: configured, network: networkName, problem: problem,
+                    keyHash: configured && !problem ? OUR_KEY_HASH : null)
+        }
+    }
+
+    static class StubObservationPublisher extends ObservationPublisher {
+        SuiteObservation answer
+        RuntimeException observeFailure
+        RuntimeException publishFailure
+        List<String> publishedSuites = []
+
+        StubObservationPublisher(SuiteObservation answer = observation()) {
+            super(null, null, null, "github:trevorism")
+            this.answer = answer
+        }
+
+        @Override
+        SuiteObservation observe(String suiteId) {
+            if (observeFailure) {
+                throw observeFailure
+            }
+            return answer
+        }
+
+        @Override
+        SubmittedTransaction publish(String suiteId, String networkName) {
+            if (publishFailure) {
+                throw publishFailure
+            }
+            publishedSuites.add(suiteId)
+            return new SubmittedTransaction("tx-${publishedSuites.size()}", networkName, true, null)
+        }
+    }
+
+    static class StubBountyBoard extends BountyBoard {
+        List<OpenBounty> bounties
+
+        StubBountyBoard(List<OpenBounty> bounties) {
+            super(null, "https://escrow.trade.trevorism.com")
+            this.bounties = bounties
+        }
+
+        @Override
+        List<OpenBounty> openOn(String networkName) {
+            return bounties
+        }
+    }
+
+    static List built(Map options = [:]) {
+        StubOracleService oracleService = new StubOracleService(
+                options.containsKey("feeds") ? (List<LiveFeed>) options.feeds : [onChain()])
+        StubPlatformPublisher platform = new StubPlatformPublisher(
+                options.containsKey("configured") ? (boolean) options.configured : true,
+                (String) options.problem)
+        StubObservationPublisher publisher = new StubObservationPublisher(
+                options.containsKey("observation") ? (SuiteObservation) options.observation : observation())
+        publisher.observeFailure = (RuntimeException) options.observeFailure
+        publisher.publishFailure = (RuntimeException) options.publishFailure
+        StubBountyBoard board = new StubBountyBoard(
+                options.containsKey("bounties") ? (List<OpenBounty>) options.bounties : [bounty()])
+        int cap = options.containsKey("cap") ? (int) options.cap : 3
+        return [new AttestationRefresher(oracleService, platform, publisher, board, MIN_LOVELACE, MIN_INTERVAL, cap),
+                publisher]
+    }
+
+    @Test
+    void aFundedBountyOnAStaleFeedIsPaidForWithAFreshAttestation() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) = built()
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(1, answer.considered)
+        assertEquals(1, answer.published.size())
+        assertEquals([SUITE_ID], publisher.publishedSuites)
+        assertTrue(answer.declined.isEmpty(), answer.declined.toString())
+    }
+
+    @Test
+    void nothingIsPublishedWhenNoBountyIsOpen() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) = built(bounties: [])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(0, answer.considered)
+        assertTrue(answer.published.isEmpty())
+        assertTrue(publisher.publishedSuites.isEmpty())
+    }
+
+    @Test
+    void aBountyTrustingAnotherPublisherCostsThisOracleNothing() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) =
+        built(bounties: [bounty(feedPolicyId: SOMEONE_ELSES_POLICY)])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(publisher.publishedSuites.isEmpty())
+        assertTrue(answer.declined.first().contains("does not mint"), answer.declined.toString())
+    }
+
+    @Test
+    void aBountyNamingAFeedThisPublisherNeverOpenedIsDeclined() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) = built(feeds: [])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(publisher.publishedSuites.isEmpty())
+        assertTrue(answer.declined.first().contains("has not opened"), answer.declined.toString())
+    }
+
+    @Test
+    void aSubjectThatIsNotASuiteIdIsDeclinedBeforeTheTestingServiceIsAsked() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) =
+        built(bounties: [bounty(subjectHex: "zzzz")])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(publisher.publishedSuites.isEmpty())
+        assertTrue(answer.declined.first().contains("not a registered test suite"), answer.declined.toString())
+    }
+
+    @Test
+    void onlyOneAttestationIsPublishedPerFeedPerCall() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) =
+        built(bounties: [bounty(lovelace: BigInteger.valueOf(9_000_000L)), bounty()])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(2, answer.considered)
+        assertEquals(1, answer.published.size())
+        assertTrue(answer.declined.first().contains("shares a feed"), answer.declined.toString())
+    }
+
+    @Test
+    void theCapStopsOneCallFromSpendingWithoutBound() {
+        List<LiveFeed> feeds = [onChain(), otherFeed()]
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) =
+        built(feeds: feeds, cap: 0, bounties: [bounty()])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(publisher.publishedSuites.isEmpty())
+        assertTrue(answer.declined.first().contains("at most 0 feeds"), answer.declined.toString())
+    }
+
+    @Test
+    void aSuiteThatCannotBeObservedIsReportedRatherThanThrown() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) =
+        built(observeFailure: new IllegalArgumentException("Test suite has never run"))
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(publisher.publishedSuites.isEmpty())
+        assertTrue(answer.declined.first().contains("could not be observed"), answer.declined.toString())
+    }
+
+    @Test
+    void aFailedPublishIsReportedAgainstTheBountyItWouldHavePaid() {
+        def (AttestationRefresher refresher) =
+        built(publishFailure: new IllegalStateException("Koios is unreachable"))
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(answer.published.isEmpty())
+        assertTrue(answer.declined.first().contains("publishing failed"), answer.declined.toString())
+    }
+
+    @Test
+    void aDeploymentWithNoKeyHasNoFeedsOfItsOwnToRefresh() {
+        def (AttestationRefresher refresher) = built(configured: false)
+
+        assertTrue(assertThrows(IllegalStateException) { refresher.refresh("preprod") }
+                .message.contains("no publisher key"))
+    }
+
+    @Test
+    void aDeploymentThatCannotReachItsKeySaysSoRatherThanPretendingThereIsNothingToDo() {
+        def (AttestationRefresher refresher) = built(problem: "403 from Secret Manager")
+
+        assertTrue(assertThrows(IllegalStateException) { refresher.refresh("preprod") }
+                .message.contains("403 from Secret Manager"))
+    }
+
+    static LiveFeed otherFeed() {
+        LiveFeed feed = onChain()
+        feed.feedName = "${FEED_ID}:other"
+        return feed
+    }
+}
