@@ -19,8 +19,9 @@ class OpenBounty {
     BigInteger lovelace
     @Schema(description = "After this, in epoch milliseconds, no claim is possible and the funder may refund")
     long deadline
-    @Schema(description = "How old an attestation may be and still pay out, in milliseconds")
-    long maxStaleness
+    @Schema(description = "When the bounty was locked, in epoch milliseconds; only an observation made at or after "
+            + "this moment can settle it")
+    long openedAt
     @Schema(description = "Whether the deadline has already passed")
     boolean expired
 }

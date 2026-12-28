@@ -21,7 +21,8 @@ This is the part worth understanding before funding anything.
 
 The claim branch requires `paid_to(self.outputs, payload.payee) >= locked`. `payload.payee` comes
 from the attestation payload, which the oracle writes. The funder's datum constrains the feed, the
-subject, the required result, the deadline and the staleness — it says nothing about the payee.
+subject, the required result, the deadline and when the bounty opened — it says nothing about the
+payee.
 
 So a funder trusts the publisher behind that policy id to do two separate things: report the result
 honestly, and name the right person. A dishonest publisher does not need to lie about a test
@@ -35,7 +36,7 @@ rule. Anyone holding the publisher key can name any address.
 
 | | enforced on-chain |
 |---|---|
-| escrow, Claim | payload hashes to the datum's `claim_hash`; feed, subject and result match the bounty; before the deadline; `observed_at + max_staleness >= now`; the payee is paid at least the locked amount |
+| escrow, Claim | payload hashes to the datum's `claim_hash`; feed, subject and result match the bounty; before the deadline; `observed_at >= opened_at`; the payee is paid at least the locked amount |
 | escrow, Refund | the funder signed; the deadline has passed |
 | attest, Update | the publisher signed; the feed token is present and continues; sequence increases; `observed_at` does not move backwards; `observed_at` falls inside the transaction's validity range |
 | attest, Retire | the publisher signed; the feed token is burned |
@@ -53,8 +54,18 @@ sponsored claim possible: a contributor can be paid without ever touching Cardan
 **`observed_at` is bound only at its upper end.** The validator requires `observed_at` to fall
 inside the transaction's validity range, and the publisher chooses the lower bound of that range.
 The real guarantee is therefore that a publisher cannot claim a time meaningfully *after* the
-transaction landed. How recent an attestation is, is not something the chain decides — consumers
-apply their own `max_staleness`, which is the right place for that judgement.
+transaction landed.
+
+A bounty settles on any attestation with `observed_at >= opened_at`, where `opened_at` is the
+moment the funder locked it. It asks for evidence gathered after the offer was made, not for
+evidence that is fresh at the moment of claiming, so a qualifying attestation stays claimable until
+the deadline. The chain cannot tell when a suite really ran: a dishonest publisher can stamp an old
+run with a recent `observed_at` and satisfy a bounty it should not. That is the same trust a funder
+already places in the publisher to report the result honestly, not a new one.
+
+The escrow service sets `opened_at` from its own clock when it builds the lock. Nothing on chain
+checks it, because nothing needs to: a funder who backdates it only widens what their own bounty
+accepts.
 
 ## What the service enforces that the chain does not
 
