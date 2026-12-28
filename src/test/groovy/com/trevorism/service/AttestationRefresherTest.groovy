@@ -10,6 +10,14 @@ import com.trevorism.model.SuiteObservation
 import com.trevorism.model.UtxoReference
 import org.junit.jupiter.api.Test
 
+import java.util.concurrent.Callable
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
 import static com.trevorism.service.AttestationDemandTest.FEED_ID
 import static com.trevorism.service.AttestationDemandTest.MIN_INTERVAL
 import static com.trevorism.service.AttestationDemandTest.OUR_POLICY
@@ -332,6 +340,79 @@ class AttestationRefresherTest {
 
         assertTrue(assertThrows(IllegalStateException) { refresher.refresh("preprod") }
                 .message.contains("403 from Secret Manager"))
+    }
+
+    static class HeldOracle extends StubOracleService {
+        final CountDownLatch entered = new CountDownLatch(1)
+        final CountDownLatch release = new CountDownLatch(1)
+        final AtomicInteger passes = new AtomicInteger()
+
+        HeldOracle() {
+            super([onChain()])
+        }
+
+        @Override
+        List<LiveFeed> listFeeds(String networkName, String publisherKeyHash) {
+            if (passes.incrementAndGet() == 1) {
+                entered.countDown()
+                release.await(10, TimeUnit.SECONDS)
+            }
+            return feeds
+        }
+    }
+
+    static AttestationRefresher heldRefresher(HeldOracle oracle) {
+        return new AttestationRefresher(oracle, new StubPlatformPublisher(), new StubObservationPublisher(),
+                new StubBountyBoard([]), new PublishingPolicy(MIN_LOVELACE, MIN_INTERVAL, 3),
+                new RecordingSweeper(false), new ScriptedConfirmation(null))
+    }
+
+    @Test
+    void aRefreshArrivingWhileAnotherRunsIsToldSoAndCausesExactlyOneMorePass() {
+        HeldOracle oracle = new HeldOracle()
+        AttestationRefresher refresher = heldRefresher(oracle)
+        ExecutorService pool = Executors.newSingleThreadExecutor()
+        Future<AttestationRefresh> first = pool.submit({ -> refresher.refresh("preprod") } as Callable<AttestationRefresh>)
+        assertTrue(oracle.entered.await(10, TimeUnit.SECONDS))
+
+        AttestationRefresh second = refresher.refresh("preprod")
+        AttestationRefresh third = refresher.refresh("preprod")
+        oracle.release.countDown()
+        first.get(10, TimeUnit.SECONDS)
+        pool.shutdown()
+
+        assertTrue(second.declined.first().contains("already running"), second.declined.toString())
+        assertTrue(third.declined.first().contains("already running"))
+        assertEquals(2, oracle.passes.get())
+    }
+
+    @Test
+    void onceARefreshFinishesTheNextOneRunsNormally() {
+        HeldOracle oracle = new HeldOracle()
+        oracle.release.countDown()
+        AttestationRefresher refresher = heldRefresher(oracle)
+
+        refresher.refresh("preprod")
+        AttestationRefresh later = refresher.refresh("preprod")
+
+        assertTrue(later.declined.every { String reason -> !reason.contains("already running") })
+        assertEquals(2, oracle.passes.get())
+    }
+
+    @Test
+    void aRefreshOnAnotherNetworkIsNotHeldUpByThisOne() {
+        HeldOracle oracle = new HeldOracle()
+        AttestationRefresher refresher = heldRefresher(oracle)
+        ExecutorService pool = Executors.newSingleThreadExecutor()
+        Future<AttestationRefresh> first = pool.submit({ -> refresher.refresh("preprod") } as Callable<AttestationRefresh>)
+        assertTrue(oracle.entered.await(10, TimeUnit.SECONDS))
+
+        AttestationRefresh elsewhere = refresher.refresh("preview")
+        oracle.release.countDown()
+        first.get(10, TimeUnit.SECONDS)
+        pool.shutdown()
+
+        assertTrue(elsewhere.declined.every { String reason -> !reason.contains("already running") })
     }
 
     static LiveFeed otherFeed() {

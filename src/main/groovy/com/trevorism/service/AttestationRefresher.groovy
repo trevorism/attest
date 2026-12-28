@@ -9,6 +9,9 @@ import com.trevorism.model.SuiteObservation
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
 @Singleton
 @TypeChecked
 class AttestationRefresher {
@@ -20,6 +23,8 @@ class AttestationRefresher {
     private final PublishingPolicy policy
     private final PayoutSweeper sweeper
     private final PublishConfirmation confirmation
+    private final ConcurrentHashMap<String, AtomicBoolean> running = new ConcurrentHashMap<>()
+    private final ConcurrentHashMap<String, AtomicBoolean> askedAgain = new ConcurrentHashMap<>()
 
     AttestationRefresher(OracleService oracleService, PlatformPublisher platformPublisher,
                          ObservationPublisher publisher, BountyBoard bountyBoard, PublishingPolicy policy,
@@ -34,6 +39,37 @@ class AttestationRefresher {
     }
 
     AttestationRefresh refresh(String networkName) {
+        String key = networkName?.trim()?.toLowerCase() ?: ""
+        running.putIfAbsent(key, new AtomicBoolean())
+        askedAgain.putIfAbsent(key, new AtomicBoolean())
+        AtomicBoolean busy = running.get(key)
+        AtomicBoolean again = askedAgain.get(key)
+        if (!busy.compareAndSet(false, true)) {
+            again.set(true)
+            return new AttestationRefresh(network: networkName, declined: [("A refresh is already running on " +
+                    "${networkName}; it will make one more pass when it finishes, which covers this one").toString()])
+        }
+        try {
+            AttestationRefresh answer = null
+            while (answer == null || again.getAndSet(false)) {
+                answer = combined(answer, refreshOnce(networkName))
+            }
+            return answer
+        } finally {
+            busy.set(false)
+        }
+    }
+
+    private static AttestationRefresh combined(AttestationRefresh earlier, AttestationRefresh later) {
+        if (earlier == null) {
+            return later
+        }
+        later.published.addAll(0, earlier.published)
+        later.claimed.addAll(0, earlier.claimed)
+        return later
+    }
+
+    private AttestationRefresh refreshOnce(String networkName) {
         String keyHash = ourKeyHash(networkName)
         String feedPolicyId = oracleService.describe(networkName, keyHash).feedPolicyId
         List<LiveFeed> feeds = oracleService.listFeeds(networkName, keyHash)
