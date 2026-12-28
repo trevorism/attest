@@ -7,6 +7,7 @@ import com.trevorism.model.OracleScript
 import com.trevorism.model.PublisherIdentity
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.SuiteObservation
+import com.trevorism.model.UtxoReference
 import org.junit.jupiter.api.Test
 
 import static com.trevorism.service.AttestationDemandTest.FEED_ID
@@ -105,6 +106,45 @@ class AttestationRefresherTest {
         }
     }
 
+    static class RecordingSweeper extends PayoutSweeper {
+        boolean enabled
+        List<List<LiveFeed>> sweptWith = []
+
+        RecordingSweeper(boolean enabled) {
+            super(null, null, null, null, null)
+            this.enabled = enabled
+        }
+
+        @Override
+        boolean sweepsOn(String networkName) {
+            return enabled
+        }
+
+        @Override
+        void sweep(String networkName, List<OpenBounty> bounties, List<LiveFeed> feeds, String feedPolicyId,
+                   long nowMillis, BigInteger minLovelace, AttestationRefresh answer) {
+            sweptWith.add(feeds)
+            answer.claimed.add(new SubmittedTransaction("claim-1", networkName, true, null))
+        }
+    }
+
+    static class ScriptedConfirmation extends PublishConfirmation {
+        List<LiveFeed> after
+        int awaited = 0
+
+        ScriptedConfirmation(List<LiveFeed> after) {
+            super(null, null)
+            this.after = after
+        }
+
+        @Override
+        List<LiveFeed> await(String networkName, String keyHash, List<SubmittedTransaction> published,
+                             List<LiveFeed> before) {
+            awaited++
+            return after ?: before
+        }
+    }
+
     static List built(Map options = [:]) {
         StubOracleService oracleService = new StubOracleService(
                 options.containsKey("feeds") ? (List<LiveFeed>) options.feeds : [onChain()])
@@ -119,7 +159,62 @@ class AttestationRefresherTest {
                 options.containsKey("bounties") ? (List<OpenBounty>) options.bounties : [bounty()])
         int cap = options.containsKey("cap") ? (int) options.cap : 3
         PublishingPolicy policy = new PublishingPolicy(MIN_LOVELACE, MIN_INTERVAL, cap)
-        return [new AttestationRefresher(oracleService, platform, publisher, board, policy), publisher]
+        RecordingSweeper sweeper = new RecordingSweeper(options.sweeps as boolean)
+        ScriptedConfirmation confirmation = new ScriptedConfirmation((List<LiveFeed>) options.confirmedFeeds)
+        return [new AttestationRefresher(oracleService, platform, publisher, board, policy, sweeper, confirmation),
+                publisher, sweeper, confirmation]
+    }
+
+    @Test
+    void whereSweepingIsOffARefreshOnlyPublishes() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation) = built()
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(1, answer.published.size())
+        assertTrue(sweeper.sweptWith.isEmpty())
+        assertEquals(0, confirmation.awaited)
+        assertTrue(answer.claimed.isEmpty())
+    }
+
+    @Test
+    void whereSweepingIsOnTheClaimIsBuiltAgainstTheFeedsAsTheyStandOnceThePublishLands() {
+        LiveFeed landed = AttestationDemandTest.onChain(AttestationDemandTest.OBSERVED_AT)
+        landed.utxo = new UtxoReference(txHash: "tx-1", outputIndex: 0)
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation) = built(sweeps: true, confirmedFeeds: [landed])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(1, confirmation.awaited)
+        assertEquals("tx-1", sweeper.sweptWith[0][0].utxo.txHash)
+        assertEquals(1, answer.claimed.size())
+        assertTrue(answer.unclaimed.isEmpty(), answer.unclaimed.toString())
+    }
+
+    @Test
+    void aPublishThatHasNotLandedInTimeIsSaidSoAndTheSweepStillRunsOnWhatIsThere() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper) =
+        built(sweeps: true)
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(1, sweeper.sweptWith.size())
+        assertTrue(answer.unclaimed.first().contains("had not reached the chain in time"), answer.unclaimed.toString())
+    }
+
+    @Test
+    void aBountyAlreadyAttestedIsSweptWithoutWaitingOnAnything() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper) =
+        built(sweeps: true, bounties: [bounty(openedAt: AttestationDemandTest.ON_CHAIN_AT)],
+                feeds: [AttestationDemandTest.onChain(AttestationDemandTest.OBSERVED_AT)])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(answer.published.isEmpty())
+        assertEquals(1, sweeper.sweptWith.size())
+        assertTrue(answer.unclaimed.isEmpty(), answer.unclaimed.toString())
     }
 
     @Test

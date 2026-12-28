@@ -4,7 +4,8 @@ import io.micronaut.core.annotation.Introspected
 import io.swagger.v3.oas.annotations.media.Schema
 
 @Introspected
-@Schema(description = "What a refresh did: the attestations a locked bounty paid for, and why the rest were left alone")
+@Schema(description = "What a refresh did: the attestations a locked bounty paid for, the claims it submitted on a "
+        + "contributor's behalf, and why the rest were left alone")
 class AttestationRefresh {
 
     @Schema(description = "Cardano network the bounties and feeds were read from")
@@ -15,4 +16,9 @@ class AttestationRefresh {
     List<SubmittedTransaction> published = []
     @Schema(description = "Why each remaining bounty did not justify spending a fee")
     List<String> declined = []
+    @Schema(description = "Claims this oracle submitted and paid the fee for; each reward went to the payee its "
+            + "attestation names, never to this oracle")
+    List<SubmittedTransaction> claimed = []
+    @Schema(description = "Why a bounty with a qualifying attestation was not claimed by this call")
+    List<String> unclaimed = []
 }

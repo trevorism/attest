@@ -57,6 +57,13 @@ class TransactionSubmitter {
         return broadcast(network, request.network, prepared)
     }
 
+    SubmittedTransaction submitClaim(String networkName, String preparedCborHex, String witnessHex) {
+        Network network = CardanoNetwork.resolve(networkName)
+        Transaction prepared = deserialize(preparedCborHex)
+        attachWitness(prepared, witnessHex)
+        return broadcast(network, networkName, prepared)
+    }
+
     static Transaction deserialize(String cborHex) {
         if (!cborHex) {
             throw new IllegalArgumentException("The prepared transaction is required; submit the CBOR this service returned")

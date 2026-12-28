@@ -30,6 +30,13 @@ cardano:
   publisher:
     secret-resource: projects/trevorism-keys/secrets/attest-oracle-mnemonic/versions/latest
     max-observation-age-millis: 86400000
+  sweep:
+    networks: preprod
+    max-spend-lovelace: 1000000
+    max-collateral-lovelace: 5000000
+    max-claims-per-refresh: 3
+    confirmation-timeout-millis: 120000
+    confirmation-poll-millis: 5000
 netty:
   default:
     allocator:

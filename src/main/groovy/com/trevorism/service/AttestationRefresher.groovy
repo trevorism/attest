@@ -18,14 +18,19 @@ class AttestationRefresher {
     private final ObservationPublisher publisher
     private final BountyBoard bountyBoard
     private final PublishingPolicy policy
+    private final PayoutSweeper sweeper
+    private final PublishConfirmation confirmation
 
     AttestationRefresher(OracleService oracleService, PlatformPublisher platformPublisher,
-                         ObservationPublisher publisher, BountyBoard bountyBoard, PublishingPolicy policy) {
+                         ObservationPublisher publisher, BountyBoard bountyBoard, PublishingPolicy policy,
+                         PayoutSweeper sweeper, PublishConfirmation confirmation) {
         this.oracleService = oracleService
         this.platformPublisher = platformPublisher
         this.publisher = publisher
         this.bountyBoard = bountyBoard
         this.policy = policy
+        this.sweeper = sweeper
+        this.confirmation = confirmation
     }
 
     AttestationRefresh refresh(String networkName) {
@@ -41,7 +46,21 @@ class AttestationRefresher {
         for (OpenBounty bounty : AttestationDemand.mostValuableFirst(bounties)) {
             serve(bounty, feeds, feedPolicyId, networkName, now, served, answer)
         }
+        if (sweeper.sweepsOn(networkName)) {
+            sweepOnceConfirmed(networkName, keyHash, feeds, bounties, feedPolicyId, answer)
+        }
         return answer
+    }
+
+    private void sweepOnceConfirmed(String networkName, String keyHash, List<LiveFeed> feeds,
+                                    List<OpenBounty> bounties, String feedPolicyId, AttestationRefresh answer) {
+        List<LiveFeed> current = confirmation.await(networkName, keyHash, answer.published, feeds)
+        if (!PublishConfirmation.confirmed(current, answer.published)) {
+            answer.unclaimed.add("An attestation this call published had not reached the chain in time, so the " +
+                    "bounties it settles were not claimed; refresh again to claim them")
+        }
+        sweeper.sweep(networkName, bounties, current, feedPolicyId, System.currentTimeMillis(),
+                policy.minBountyLovelace, answer)
     }
 
     private void serve(OpenBounty bounty, List<LiveFeed> feeds, String feedPolicyId, String networkName,

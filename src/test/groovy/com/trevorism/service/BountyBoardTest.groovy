@@ -56,6 +56,8 @@ class BountyBoardTest {
         assertEquals(5_000_000L, bounty.lovelace.longValue())
         assertEquals(1798500000000L, bounty.deadline)
         assertEquals(1798400000000L, bounty.openedAt)
+        assertEquals("ab" * 32, bounty.utxo.txHash)
+        assertEquals(0, bounty.utxo.outputIndex)
         assertEquals(false, bounty.expired)
     }
 

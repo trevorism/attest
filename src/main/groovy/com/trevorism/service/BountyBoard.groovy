@@ -5,6 +5,7 @@ import com.trevorism.contract.CardanoNetwork
 import com.trevorism.http.util.HttpResponseBodyException
 import com.trevorism.https.SecureHttpClient
 import com.trevorism.model.OpenBounty
+import com.trevorism.model.UtxoReference
 import io.micronaut.context.annotation.Value
 import jakarta.inject.Singleton
 
@@ -81,6 +82,7 @@ class BountyBoard {
 
     private static OpenBounty bountyFrom(Map entry) {
         return new OpenBounty(
+                utxo: utxoIn(entry["utxo"]),
                 feedPolicyId: text(entry, "feedPolicyId"),
                 feedName: text(entry, "feedName"),
                 subjectHex: text(entry, "subjectHex"),
@@ -89,6 +91,14 @@ class BountyBoard {
                 deadline: number(entry, "deadline").longValue(),
                 openedAt: number(entry, "openedAt").longValue(),
                 expired: entry["expired"] as boolean)
+    }
+
+    private static UtxoReference utxoIn(Object raw) {
+        if (!(raw instanceof Map)) {
+            return null
+        }
+        String txHash = text((Map) raw, "txHash")
+        return txHash ? new UtxoReference(txHash: txHash, outputIndex: number((Map) raw, "outputIndex").intValue()) : null
     }
 
     private static String text(Map entry, String field) {
