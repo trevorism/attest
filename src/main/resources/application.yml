@@ -30,6 +30,9 @@ cardano:
   publisher:
     secret-resource: projects/trevorism-keys/secrets/attest-oracle-mnemonic/versions/latest
     max-observation-age-millis: 86400000
+  trigger:
+    testing-wait-millis: 45000
+    testing-poll-millis: 3000
   sweep:
     networks: preprod
     max-spend-lovelace: 1000000

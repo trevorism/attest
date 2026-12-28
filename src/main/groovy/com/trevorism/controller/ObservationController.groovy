@@ -7,10 +7,13 @@ import com.trevorism.model.UnsignedTransaction
 import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
+import com.trevorism.model.TestRunEvent
 import com.trevorism.service.AttestationRefresher
 import com.trevorism.service.ObservationPublisher
+import com.trevorism.service.TestRunTrigger
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.MediaType
+import io.micronaut.http.annotation.Body
 import io.micronaut.http.annotation.Controller
 import io.micronaut.http.annotation.Get
 import io.micronaut.http.annotation.Post
@@ -23,10 +26,12 @@ class ObservationController {
 
     private final ObservationPublisher observations
     private final AttestationRefresher refresher
+    private final TestRunTrigger trigger
 
-    ObservationController(ObservationPublisher observations, AttestationRefresher refresher) {
+    ObservationController(ObservationPublisher observations, AttestationRefresher refresher, TestRunTrigger trigger) {
         this.observations = observations
         this.refresher = refresher
+        this.trigger = trigger
     }
 
     @Tag(name = "Observation Operations")
@@ -81,5 +86,14 @@ class ObservationController {
     @Post(value = "/refresh", produces = MediaType.APPLICATION_JSON)
     AttestationRefresh refresh(@QueryValue(defaultValue = "preprod") String network) {
         return refresher.refresh(network)
+    }
+
+    @Tag(name = "Observation Operations")
+    @Operation(summary = "The testResult topic's push endpoint: when a suite finishes, publish and claim wherever an "
+            + "open bounty on its feed would settle. Open on purpose, like refresh, and costs nothing when no bounty "
+            + "is waiting on that suite")
+    @Post(value = "/test-finished", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
+    AttestationRefresh testFinished(@Body TestRunEvent event, @QueryValue(defaultValue = "preprod") String network) {
+        return trigger.finished(network, event)
     }
 }

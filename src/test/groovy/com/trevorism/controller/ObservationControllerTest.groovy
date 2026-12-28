@@ -3,10 +3,12 @@ package com.trevorism.controller
 import com.trevorism.model.AttestationRefresh
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.SuiteObservation
+import com.trevorism.model.TestRunEvent
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.AttestationRefresher
 import com.trevorism.service.ObservationPublisher
 import com.trevorism.service.PublishingPolicy
+import com.trevorism.service.TestRunTrigger
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
@@ -88,9 +90,39 @@ class ObservationControllerTest {
         }
     }
 
+    static class RecordingTrigger extends TestRunTrigger {
+        String network
+        TestRunEvent event
+
+        RecordingTrigger() {
+            super(null, null, null, 0L, 0L)
+        }
+
+        @Override
+        AttestationRefresh finished(String networkName, TestRunEvent event) {
+            this.network = networkName
+            this.event = event
+            return new AttestationRefresh(network: networkName, considered: 1)
+        }
+    }
+
     static ObservationController controllerFor(StubObservationPublisher observations,
-                                               StubAttestationRefresher refresher = new StubAttestationRefresher()) {
-        return new ObservationController(observations, refresher)
+                                               StubAttestationRefresher refresher = new StubAttestationRefresher(),
+                                               RecordingTrigger trigger = new RecordingTrigger()) {
+        return new ObservationController(observations, refresher, trigger)
+    }
+
+    @Test
+    void aFinishedTestRunIsHandedToTheTriggerForTheNetworkTheSubscriptionNames() {
+        RecordingTrigger trigger = new RecordingTrigger()
+        TestRunEvent event = new TestRunEvent(service: "attest", kind: "cucumber", success: true)
+
+        AttestationRefresh answer = controllerFor(new StubObservationPublisher(), new StubAttestationRefresher(), trigger)
+                .testFinished(event, "preprod")
+
+        assertEquals("preprod", trigger.network)
+        assertEquals("attest", trigger.event.service)
+        assertEquals(1, answer.considered)
     }
 
     @Test
