@@ -79,6 +79,27 @@ These are conveniences and sanity rules. None of them survives someone holding t
 - On the custodial routes, a refusal to sign for any publisher or spend from any address but its
   own. The caller chooses what to attest, never the bytes to sign.
 
+## Claiming on a contributor's behalf
+
+Because a claim needs nobody's signature, this oracle can submit one itself and pay the fee, so a
+contributor with a registered payout address is paid without touching Cardano. `refresh` does this
+on the networks named in `cardano.sweep.networks`, after any attestation it published has landed.
+
+The validator is what makes that safe for the contributor: the reward must reach the payee the
+attestation names, in full. The oracle decides only *whether* to claim, never who is paid or how
+much, and a claim it declines is still open to anyone else.
+
+What needs protecting is the oracle's own wallet, because escrow builds the claim and this
+service signs it. Before signing, `ClaimGuard` resolves every input and refuses unless the claim
+takes no more than `cardano.sweep.max-spend-lovelace` from this wallet (the fee), risks no more
+than `cardano.sweep.max-collateral-lovelace` as collateral, spends nothing of ours that carries
+tokens, and mints, certifies, withdraws, votes or donates nothing. A compromised escrow can at
+worst make a sweep fail; it cannot get the platform key to sign anything else.
+
+`refresh` is unauthenticated on purpose, and sweeping does not change that argument: each claim
+consumes a bounty, so a caller can make the oracle pay at most one capped fee per open bounty
+it could already settle, and only to pay that bounty's own payee.
+
 A platform-specific hazard worth repeating here: `@Secure` is fail-open. A route method with no
 annotation is public, and neither the build nor CI catches it. An unannotated `@Post` on this
 service would be a publicly writable oracle.

@@ -21,6 +21,15 @@ class AttestationDemand {
         return bounty.feedPolicyId && bounty.feedPolicyId == feedPolicyId
     }
 
+    static boolean claimable(OpenBounty bounty, LiveFeed current, String feedPolicyId, long nowMillis,
+                             BigInteger minLovelace) {
+        return bounty.utxo != null &&
+                trustsOurFeeds(bounty, feedPolicyId) &&
+                !bounty.expired && nowMillis < bounty.deadline &&
+                (bounty.lovelace ?: BigInteger.ZERO) >= minLovelace &&
+                current != null && current.observedAt >= bounty.openedAt
+    }
+
     static String suiteIdIn(String subjectHex) {
         if (!subjectHex) {
             return null

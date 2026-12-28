@@ -139,6 +139,59 @@ class AttestationDemandTest {
         assertNull(reasonFor(bounty(), observation(), onChain(OBSERVED_AT - MIN_INTERVAL)))
     }
 
+    static OpenBounty claimableBounty(Map overrides = [:]) {
+        OpenBounty answer = bounty(overrides)
+        if (!overrides.containsKey("utxo")) {
+            answer.utxo = new UtxoReference(txHash: "aa".repeat(32), outputIndex: 0)
+        }
+        return answer
+    }
+
+    static boolean claimable(OpenBounty bounty, LiveFeed current = onChain(OBSERVED_AT)) {
+        return AttestationDemand.claimable(bounty, current, OUR_POLICY, NOW, MIN_LOVELACE)
+    }
+
+    @Test
+    void aBountyWhoseFeedWasAttestedSinceItOpenedIsClaimable() {
+        assertTrue(claimable(claimableBounty()))
+    }
+
+    @Test
+    void anAttestationMadeTheMomentTheBountyOpenedIsEnough() {
+        assertTrue(claimable(claimableBounty(openedAt: OBSERVED_AT)))
+    }
+
+    @Test
+    void anAttestationOlderThanTheBountyCannotSettleIt() {
+        assertFalse(claimable(claimableBounty(openedAt: OBSERVED_AT + 1L)))
+    }
+
+    @Test
+    void aBountyThatCannotBeFoundOnChainCannotBeClaimed() {
+        assertFalse(claimable(claimableBounty(utxo: null)))
+    }
+
+    @Test
+    void anExpiredBountyCannotBeClaimedEvenBeforeEscrowMarksIt() {
+        assertFalse(claimable(claimableBounty(expired: true)))
+        assertFalse(claimable(claimableBounty(deadline: NOW)))
+    }
+
+    @Test
+    void aBountyUnderTheFloorIsNotWorthTheClaimFee() {
+        assertFalse(claimable(claimableBounty(lovelace: MIN_LOVELACE - BigInteger.ONE)))
+    }
+
+    @Test
+    void aBountyTrustingAnotherPublisherIsNotOursToClaim() {
+        assertFalse(claimable(claimableBounty(feedPolicyId: SOMEONE_ELSES_POLICY)))
+    }
+
+    @Test
+    void aBountyOnAFeedThisPublisherNeverOpenedCannotBeClaimed() {
+        assertFalse(claimable(claimableBounty(), null))
+    }
+
     @Test
     void bountiesTrustingAnotherPublishersTokensAreNotOurs() {
         assertFalse(AttestationDemand.trustsOurFeeds(bounty(feedPolicyId: SOMEONE_ELSES_POLICY), OUR_POLICY))

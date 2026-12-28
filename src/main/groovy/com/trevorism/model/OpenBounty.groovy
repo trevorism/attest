@@ -7,6 +7,8 @@ import io.swagger.v3.oas.annotations.media.Schema
 @Schema(description = "A bounty locked at the escrow address, as the escrow service reads it off the chain")
 class OpenBounty {
 
+    @Schema(description = "The output holding the reward; a claim spends it")
+    UtxoReference utxo
     @Schema(description = "Policy id of the feed tokens this bounty trusts; only this publisher's own feeds matter")
     String feedPolicyId
     @Schema(description = "Feed whose attestation decides this bounty", example = "testsuite:attest:cucumber")
