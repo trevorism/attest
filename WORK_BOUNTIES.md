@@ -55,7 +55,7 @@ Everyone a payout depends on, and what bounds them:
 | tracker visibility | **public trackers only in v1** | private trackers: a payout's evidence must be auditable by anyone, and permissionless reading needs public data |
 | announcing a bounty on the item | **no**; open bounties are listed on the escrow board | a comment on the issue: unsolicited, on a project that never asked |
 | how many oracles | one oracle attests resolution and payee together | a separate attribution oracle: a second reference input, datum field and script address on every claim, for a trust split worth nothing while Trevorism runs both |
-| where providers live | a new neutral **work** service | inside attest: the service holding the hot key would grow provider integrations and their credentials |
+| where providers live | a new neutral service, **docket** | inside attest: the service holding the hot key would grow provider integrations and their credentials |
 | feed granularity | **one feed per work item** | one feed per tracker: see *Feed lifecycle* |
 | suite bounties | retired as a product; suite attestations kept as gates | kept: they pay for a state, not for work |
 | no claim posted yet | hold until the deadline, notify the solver once, settle when the claim appears | a fallback payee: it rewards stalling |
@@ -65,21 +65,23 @@ Everyone a payout depends on, and what bounds them:
 ## Architecture: three neutral pieces
 
 ```
-  work source                          attest (oracle)                       escrow
-  ───────────                          ───────────────                       ──────
+  docket                               attest (oracle)                       escrow
+  ──────                               ───────────────                       ──────
   GitHub ─┐                            observes "item resolved by            locks bounties against
   Jira   ─┼─ adapters ─► one shape ─►  contribution C, author A";            work feeds; refuses
   ...    ─┘                            verifies A's signed payout claim;     resolved items and
                                        attests on chain                      projects that opted out
 ```
 
-Adding a provider means a new adapter in the work service. **attest, escrow and the contracts never
-change to support a new provider**, and there is no identity system to extend.
+Adding a provider means a new adapter in docket. **attest, escrow and the contracts never change to
+support a new provider**, and there is no identity system to extend.
 
-### 1. Work source: the `work` service
+### 1. Work source: the `docket` service
 
-The analogue of `testing`. `testing` turns many CI systems into one "item passed" shape; `work`
-turns many trackers into one "item resolved" shape.
+The analogue of `testing`. `testing` turns many CI systems into one "suite passed" shape; `docket`
+turns many trackers into one "item resolved" shape. The name continues the vocabulary of `escrow`
+and `attest`: a docket is the list of matters awaiting resolution, and the record of how each
+resolved.
 
 It owns:
 
@@ -171,7 +173,7 @@ APIs, committed opt-out files and optional webhooks, and Radicle through author-
   motivated to fire it. The funder can press it too. Like `refresh`, the route is open, and costs
   no more than a refresh.
 - **Reconciliation.** An hourly task on the platform's `schedule` service calls attest's refresh for
-  each network. For every open work bounty, attest asks `work` for the item's current resolution.
+  each network. For every open work bounty, attest asks `docket` for the item's current resolution.
   Nothing depends on anyone pressing a button: an unclaimed resolution is found within the hour.
   The cost is bounded, because only items with open bounties are read, and `schedule` already runs
   hourly tasks this way for other services.
@@ -241,7 +243,7 @@ comment to paste, then press "check now".
 
 ## Oracle: attest, unchanged contracts
 
-attest gains one generic **work observer**, alongside the test-suite observer. It reads `work`'s
+attest gains one generic **work observer**, alongside the test-suite observer. It reads `docket`'s
 neutral resolution, verifies the author's signed claim, and publishes:
 
 | attestation field | value |
@@ -310,11 +312,11 @@ fee terms in escrow config already make a one-line change.
 ## Flow, end to end
 
 1. **Lock.** A funder picks any public item in escrow's lock form, which shows the item's title and
-   link from `work`, and states: "Paid to whoever's accepted contribution resolves this. The
+   link from `docket`, and states: "Paid to whoever's accepted contribution resolves this. The
    project's maintainers decide what is accepted, including their own work, and have not
    necessarily agreed to this bounty." **Escrow refuses an item that is already resolved**, since
    its resolution predates the bounty and can never pay, and refuses projects and items that have
-   opted out. Otherwise it registers the item with `work` (idempotent) and locks against
+   opted out. Otherwise it registers the item with `docket` (idempotent) and locks against
    `work:<id>`, subject = id, required = `resolved`, paying the settlement fee. The bounty appears
    on the escrow board, where solvers find it.
 2. **Solve.** Someone opens a contribution and posts their signed payout claim on it, at any time
@@ -342,7 +344,7 @@ harness for the settlement path. Then they leave the lock form. Suite attestatio
 
 ### A solver who has not posted a claim
 
-- attest declines, naming the missing claim, and `work`'s bot posts **one** comment on the solver's
+- attest declines, naming the missing claim, and `docket`'s bot posts **one** comment on the solver's
   own contribution: the amount, the deadline, and a link to the escrow page that prepares a claim.
   Nothing is posted in a project that has opted out.
 - Once the claim is posted, the solver's "check now", or the hourly reconciliation, settles it.
@@ -402,7 +404,7 @@ It should be closed as hardening, but it is not on the work bounties' critical p
 
 Each step depends on the one before it. Preprod only, as everything else is.
 
-1. **Work service, GitHub.** The two adapter roles defined against both GitHub and Jira, with
+1. **docket, on GitHub.** The two adapter roles defined against both GitHub and Jira, with
    GitHub implementing both through its public API; opt-out detection (committed file and
    `no-bounty` label); the bot account for claim reminders; optional webhook ingestion emitting
    `workResolved`; and the hourly reconciliation task on the `schedule` service.
