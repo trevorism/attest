@@ -87,7 +87,7 @@ class BountyBoard {
                 required: text(entry, "required"),
                 lovelace: number(entry, "lovelace"),
                 deadline: number(entry, "deadline").longValue(),
-                maxStaleness: number(entry, "maxStaleness").longValue(),
+                openedAt: number(entry, "openedAt").longValue(),
                 expired: entry["expired"] as boolean)
     }
 

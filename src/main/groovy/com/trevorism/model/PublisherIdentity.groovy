@@ -22,7 +22,7 @@ class PublisherIdentity {
     @Schema(description = "Smallest bounty this deployment will spend a transaction fee to settle; a bounty under "
             + "it is never serviced and refunds at its deadline")
     long minBountyLovelace
-    @Schema(description = "How often at most this deployment republishes one feed; a bounty whose maxStaleness is "
-            + "not comfortably longer than this can go stale between attestations and never pay")
+    @Schema(description = "How often at most this deployment republishes one feed; a run sooner than this after the "
+            + "attestation on chain waits for a later run, so a bounty's deadline should leave room for one")
     long minPublishIntervalMillis
 }

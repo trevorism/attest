@@ -50,6 +50,10 @@ class AttestationDemand {
             return "${bountyName} pays on '${bounty.required}' and the suite last came back '${observation.result}', " +
                     "so publishing would settle nothing"
         }
+        if (observation.observedAt < bounty.openedAt) {
+            return "${bountyName} opened at ${Instant.ofEpochMilli(bounty.openedAt)} and only a run since then can " +
+                    "settle it; the suite last ran at ${Instant.ofEpochMilli(observation.observedAt)}"
+        }
         if (observation.observedAt <= current.observedAt) {
             return "${bountyName} is already as satisfied as this oracle can make it; the suite has not run since " +
                     "${Instant.ofEpochMilli(current.observedAt)}, and republishing the same run does not make it newer"

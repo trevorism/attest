@@ -17,7 +17,7 @@ class BountyBoardTest {
         "lovelace":5000000,"funderKeyHash":"${"cd" * 28}",
         "feedPolicyId":"1dc1eb0482c15bc3bc6b120fa00f9d47953e1cce4482a50c14c74a8f",
         "feedName":"testsuite:attest:cucumber","subjectHex":"36353931363433313231363134383438",
-        "required":"pass","deadline":1798500000000,"maxStaleness":14400000,"expired":false}]"""
+        "required":"pass","deadline":1798500000000,"openedAt":1798400000000,"expired":false}]"""
 
     static List<String> requested = []
 
@@ -55,7 +55,7 @@ class BountyBoardTest {
         assertEquals("pass", bounty.required)
         assertEquals(5_000_000L, bounty.lovelace.longValue())
         assertEquals(1798500000000L, bounty.deadline)
-        assertEquals(14_400_000L, bounty.maxStaleness)
+        assertEquals(1798400000000L, bounty.openedAt)
         assertEquals(false, bounty.expired)
     }
 

@@ -31,7 +31,7 @@ class AttestationDemandTest {
                 required: "pass",
                 lovelace: BigInteger.valueOf(5_000_000L),
                 deadline: NOW + 3_600_000L,
-                maxStaleness: 14_400_000L,
+                openedAt: OBSERVED_AT - 1_800_000L,
                 expired: false)
         overrides.each { Object field, Object value -> answer[(String) field] = value }
         return answer
@@ -96,6 +96,23 @@ class AttestationDemandTest {
         String reason = reasonFor(bounty(), observation(result: "fail"))
 
         assertTrue(reason.contains("settle nothing"), reason)
+    }
+
+    @Test
+    void aSuiteThatHasNotRunSinceTheBountyOpenedHasNothingToOfferItSoNoFeeIsSpent() {
+        String reason = reasonFor(bounty(openedAt: OBSERVED_AT + 1L))
+
+        assertTrue(reason.contains("only a run since then can settle it"), reason)
+    }
+
+    @Test
+    void aRunMadeTheMomentTheBountyOpenedCanSettleIt() {
+        assertNull(reasonFor(bounty(openedAt: OBSERVED_AT)))
+    }
+
+    @Test
+    void aBountyOpenedBeforeTheRunIsNotRefusedJustBecauseTheChainIsOlderStill() {
+        assertNull(reasonFor(bounty(openedAt: ON_CHAIN_AT - 1L)))
     }
 
     @Test
