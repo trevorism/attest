@@ -1,7 +1,7 @@
 # Work bounties: paying whoever solves the work
 
-Status: **proposal for review**. Nothing here is built. GitHub is the first implementation, not the
-design.
+Status: **proposal for review.** The decisions below were reached in discussion on 2026-12-28.
+Nothing here is built. GitHub is the first implementation, not the design.
 
 ## The problem
 
@@ -18,30 +18,36 @@ contributor. That has three defects:
 We want a bounty to pay **whoever solves a piece of work**, discovered after the fact, from any
 tracker — GitHub, GitLab, Jira — without the design assuming any one of them.
 
-## Decisions already made
+## Decisions
 
-| decision | chosen | rejected, and why |
+| question | decided | rejected, and why |
 |---|---|---|
-| who names the payee | the oracle, from evidence after the fact | funder names it at lock: excludes open bounties, where the solver is unknown when the bounty is posted |
+| who names the payee | the oracle, from evidence after the fact | the funder at lock: excludes open bounties, where the solver is unknown when the bounty is posted |
 | what "solved" means | a work item in a tracker reaches a resolved state, linked to a contribution with an author | "the commit that turned the suite green": a merge, a dependency bump or a flaky test can claim it |
-| how many oracles | one oracle attests resolution and payee together | a separate attribution oracle the funder chooses: adds a second reference input, datum field and script address to every claim, for a trust split worth nothing while Trevorism runs both. The design below leaves room for it |
+| how many oracles | one oracle attests resolution and payee together | a separate attribution oracle the funder chooses: adds a second reference input, datum field and script address to every claim, for a trust split worth nothing while Trevorism runs both. The design leaves room for it |
 | where providers live | a new neutral **work** service | inside attest: the service holding the hot key would grow provider integrations and their credentials |
 | feed granularity | **one feed per work item** | one feed per tracker: see *Feed lifecycle* |
+| who may register a tracker | an administrator of it, proven through the provider's OAuth | anyone: maintainers would have bounties settled on their merge decisions without ever agreeing to it |
+| where identities live | **auth** owns verified identities; **billing** owns where each person is paid | billing alone: it would reimplement OAuth for every provider, beside the service that already owns sign-in |
+| suite bounties | retired as a product; suite attestations kept as gates | kept: they pay for a state, not for work |
+| solver not yet registered | hold until the deadline, notify, settle when they link | a fallback payee: it rewards stalling |
+| maintainers solving their own issues | allowed, and disclosed to the funder | banned: it penalises the people most likely to do the work |
+| reopened items | a resolution is final once attested | a settling window: needs a scheduler, and delays every honest payout |
 
 ## Architecture: three neutral seams
 
 ```
   work source                 identity                     oracle (attest)
   ───────────                 ────────                     ───────────────
-  GitHub ─┐                   GitHub OAuth ─┐
-  GitLab ─┼─ adapters ─►      GitLab OAuth ─┼─ verified ─► observes a neutral "item resolved by
-  Jira   ─┘  one shape        Jira OAuth   ─┘  identity    identity X" fact; resolves X to a payout
-                                               → payout    address; attests on chain
+  GitHub ─┐                   GitHub ─┐
+  GitLab ─┼─ adapters ─►      GitLab ─┼─ auth: verified ─► observes a neutral "item resolved by
+  Jira   ─┘  one shape        Jira   ─┘  identity          identity X" fact; resolves X to a payout
+                                         billing: payout   address; attests on chain
 ```
 
-Each seam has one provider-neutral contract. Adding a tracker is a new adapter in the work
-service and, if its identities are new, a new OAuth provider. **attest and the contracts never
-change to support a new tracker.**
+Each seam has one provider-neutral contract. Adding a tracker means a new adapter in the work
+service and, if its identities are new, a new verification strategy in auth. **attest and the
+contracts never change to support a new tracker.**
 
 ### 1. Work source: the `work` service
 
@@ -50,17 +56,20 @@ turns many trackers into one "item resolved" shape.
 
 It owns:
 
-- **Trackers.** A registered source of work: a GitHub repo, a GitLab project, a Jira project. Each
-  has a registry id, a provider type and whatever the adapter needs to read it.
-- **Work items.** An item someone has put a bounty on, registered on first use, with a registry
+- **Trackers.** A registered source of work: a GitHub repo, a GitLab project, a Jira project.
+  **Only an administrator of the tracker can register it**, proven through that provider's OAuth.
+  Registration is the maintainers' consent: they agree that bounties may settle on their merge
+  decisions. Funders can only post bounties against registered trackers.
+- **Work items.** An item someone has put a bounty on, registered on first use with a registry
   id. The canonical reference is provider-qualified, e.g. `github:trevorism/attest#42`,
   `gitlab:group/project#17`, `jira:trevorism.atlassian.net/TREV-123`.
-- **Adapters**, one per provider, each implementing the same two operations:
+- **Adapters**, one per provider, each implementing the same three operations:
 
 ```
-describe(item)   -> { title, url, state }
-resolution(item) -> null while unresolved, otherwise
-                    { resolvedAt, solver: "<provider>:<immutable account id>", evidenceUrl }
+describe(item)          -> { title, url, state }
+resolution(item)        -> null while unresolved, otherwise
+                           { resolvedAt, solver: "<provider>:<immutable account id>", evidenceUrl }
+notify(item, message)   -> posts one comment on the item or its resolving contribution
 ```
 
 - **Webhook ingestion.** Each provider's webhook (issue closed, PR/MR merged, Jira transition) is
@@ -75,27 +84,48 @@ What counts as resolved is the adapter's decision, made explicit per provider:
 | GitLab | issue closed by a merged merge request | the MR author's account id |
 | Jira | issue in a done-category status with a resolution | the author of the linked code-host PR from Jira's development panel; the assignee only as a weaker, explicitly opted-in fallback |
 
-### 2. Identity: verified, provider-qualified, one payout address
+Only the contribution's author is paid. Co-authors are not; see *Not in v1*.
 
-A contributor links any number of provider accounts, each by signing in with that provider
-(OAuth). All of them point at **one payout address** in billing's existing contributor registry
-(see the payee resolution attest already does through billing).
+### 2. Identity: auth owns who you are, billing owns where you are paid
 
-Two rules are load-bearing:
+**In auth.** A new `LinkedIdentity` record: Trevorism user, provider, immutable provider account
+id, display login, link time. It is created **only** by an OAuth link flow run by the signed-in
+user, and is unique per provider account. Two rules are load-bearing:
 
 - **Immutable account ids, never usernames.** `github:583231`, not `github:alice`. A username can
   be renamed and then registered by someone else, which turns into bounty theft.
-- **Only the OAuth flow can bind an identity.** Today any user holding the `user` role can create
-  a billing Vendor with any `externalId`, and `PUT /vendor/{id}` checks no ownership in the
-  controller. That is harmless while one person contributes. Under work bounties it allows theft
-  (register `github:<alice's id>` before Alice) and griefing (register it after her; the payout
-  lookup refuses an identity claimed twice, so her payouts stop). Binding must be gated before any
-  bounty pays an outside contributor.
+- **Only the OAuth flow can bind an identity.** Nothing else writes `LinkedIdentity`.
+
+auth's existing OAuth is OIDC-shaped: it verifies an `id_token` against the provider's published
+keys, for Google and Microsoft, and matches the sign-in to an existing account by verified email.
+It stores no provider account id. Linking needs **two verification strategies**:
+
+| strategy | how the account is proven | providers |
+|---|---|---|
+| OIDC | verify the `id_token`; the account id is its `sub` | Google, Microsoft, GitLab |
+| OAuth2 + user endpoint | exchange the code for an access token; read the account id from the provider's user endpoint | GitHub (`GET /user`), Atlassian (`GET /me`) |
+
+auth exposes a lookup for services, from provider account to Trevorism user, and publishes an
+**`identityLinked`** event when a link is made.
+
+**In billing.** A Vendor gets an immutable **owner**, set from the authenticated caller, and only
+its owner can change it or its payout addresses. Payout addresses resolve through the owner, and
+the free-text `externalId` is retired. Today any user holding the `user` role can create a Vendor
+with any `externalId`, and `PUT /vendor/{id}` checks no ownership in the controller. Under work
+bounties that allows theft (register `github:<alice's id>` before Alice) and griefing (register it
+after her: the payout lookup refuses an identity claimed twice, so her payouts stop).
+
+**Resolution chain.** attest resolves a solver in two hops: `github:583231` → auth → Trevorism
+user → billing → that user's payout address on the network.
+
+**Onboarding.** Contributors need a Trevorism account. That is acceptable while preprod is
+invite-only. At scale, "sign in with GitHub" must be able to create an account, which auth cannot
+do today.
 
 ### 3. Oracle: attest, unchanged contracts
 
-attest gains one generic **work observer**, alongside the test-suite observer. It reads
-`work`'s neutral resolution, resolves the solver through the identity registry, and publishes:
+attest gains one generic **work observer**, alongside the test-suite observer. It reads `work`'s
+neutral resolution, resolves the solver through the identity chain, and publishes:
 
 | attestation field | value |
 |---|---|
@@ -109,23 +139,26 @@ This is exactly the shape the escrow validator already checks: feed, subject and
 bounty, and the reward goes to the attested payee. **Neither validator, no datum and no script
 address changes.**
 
-Two existing rules do real work here:
+Existing rules do real work here:
 
 - **`observed_at >= opened_at`.** An item resolved before the bounty was locked can never pay.
-  Putting a bounty on already-finished work earns nothing.
 - **The claim needs no signature.** The sweeper settles work bounties exactly as it settles suite
   bounties today.
+- **No observation age limit for work.** attest's one-day maximum observation age exists for suite
+  freshness and means nothing for work. Work observations are bounded by the chain instead: the
+  resolution must postdate the bounty, the claim must precede its deadline, and opening a feed has
+  no time rule.
 
-The resolution's evidence (the PR link) is published in transaction metadata next to the payload
-so anyone can audit a payout. It is deliberately outside the hashed payload: adding a field to
-the payload would change its Aiken type, and with it the escrow validator.
+The resolution's evidence (the PR link) is published in transaction metadata next to the payload,
+so anyone can audit a payout. It is deliberately outside the hashed payload: adding a field to the
+payload would change its Aiken type, and with it the escrow validator.
 
 ### Gates
 
-"Resolved" can be strengthened with optional, composable gates, checked before the oracle
-attests, not encoded on chain: for example, CI green on the merge commit through the provider's
-checks API. The suite attestations that exist today remain available as a gate, though `testing`
-does not yet record commit SHAs, so a commit-level CI gate starts from the provider's checks.
+"Resolved" can be strengthened with optional gates, checked before the oracle attests, not
+encoded on chain: for example, CI green on the merge commit through the provider's checks API.
+Suite attestations survive as gates once suite bounties are retired, though `testing` does not yet
+record commit SHAs, so a commit-level CI gate starts from the provider's checks.
 
 ## Feed lifecycle: one feed per work item
 
@@ -137,8 +170,11 @@ until refund. One feed per item removes the ordering problem entirely.
 - **Opened by its first attestation.** The feed token is minted by the bootstrap that carries the
   resolution itself. Minting has no time rule on chain, so an old resolution is no obstacle. A feed
   exists only once there is something to attest, so no ADA is parked against unresolved work.
-- **Retired after its bounties settle or expire**, which returns the ADA held at the oracle output
-  (2 ADA today).
+- **Retired by attest** during a refresh, once no open bounty references it. That returns the ADA
+  held at the oracle output (2 ADA today). Retiring is safe even if someone later locks against the
+  item: a bounty opened after the resolution can never pay on it anyway.
+- **Re-openable.** The feed policy is publisher-signed rather than one-shot, so a retired item that
+  is reopened and resolved again gets its feed minted again.
 - **Named from the registry id**, because Cardano limits asset names to 32 bytes: `work:<id>`
   (`work:6591643121614848` is 21 bytes). Repo paths do not fit in general.
 - **Deterministic before it exists.** A funder can lock against `work:<id>` before the feed is
@@ -150,49 +186,92 @@ fee terms in escrow config already make a one-line change.
 
 ## Flow, end to end
 
-1. **Register.** A contributor links their provider account through OAuth; billing records the
-   verified identity against their payout address.
-2. **Lock.** A funder picks a tracker and an item in escrow's lock form, which shows the item's
-   title and link from `work`. Escrow registers the item with `work` (idempotent) and locks
-   against `work:<id>`, subject = id, required = `resolved`, paying the settlement fee.
+1. **Register.** A maintainer registers their repo as a tracker, proving admin rights through
+   OAuth. A contributor links their provider account through auth's OAuth link flow.
+2. **Lock.** A funder picks a registered tracker and an item in escrow's lock form, which shows the
+   item's title and link from `work`, and states: "Paid to whoever's merged PR closes this. The
+   repository's maintainers decide what is merged, including their own work." **Escrow refuses an
+   item that is already resolved**, since its resolution predates the bounty and can never pay.
+   Otherwise escrow registers the item with `work` (idempotent) and locks against `work:<id>`,
+   subject = id, required = `resolved`, paying the settlement fee.
 3. **Solve.** Someone resolves the item: their PR closes the issue and is merged.
-4. **Trigger.** The provider's webhook reaches `work`, which emits `workResolved`. attest is
-   subscribed, exactly as it is to `testResult` today, and refreshes. A merge that deploys also
-   runs CI, so the existing `testResult` path reaches the same refresh.
+4. **Trigger.** attest refreshes on any of three events: `workResolved` from `work`,
+   `identityLinked` from auth, and the existing `testResult`.
 5. **Attest.** attest observes the resolution, resolves the solver's identity, and opens the
    item's feed with that attestation.
-6. **Settle.** The sweeper claims; the reward goes to the solver. The feed is retired once no
-   bounty depends on it.
+6. **Settle.** The sweeper claims; the reward goes to the solver. attest retires the feed once no
+   open bounty depends on it.
+
+## Rules for the cases that need one
+
+### Suite bounties
+
+"This suite passes" pays for a state, not for work. Paid to a repo owner it usually pays for
+nothing: if the suite is already green, the next deploy produces a passing run after `opened_at`,
+and the bounty settles. The meaningful version, "fix this failing suite", is a work item, and
+`testing` already knows when a suite goes red, so a later step can file an issue automatically and
+make it an ordinary work bounty.
+
+Suite bounties keep running on preprod until work bounties ship, because they are the working test
+harness for the settlement path. Then they leave the lock form. Suite attestations stay, as gates.
+
+### A solver who has not linked an identity
+
+- attest declines with a reason naming the unlinked identity, and `work` posts **one** comment on
+  the PR: the amount, the deadline, and where to link an account.
+- When the solver links, auth's `identityLinked` event triggers a refresh, which publishes.
+- If they link after the deadline, the funder can refund. The deadline is the funder's promise
+  window, and extending it on their behalf would break that promise. Funders who expect slow
+  solvers set longer deadlines.
+- The bounty never falls back to another payee. A fallback would reward stalling.
+
+### Maintainers solving their own issues
+
+Allowed. Maintainers fixing issues in their own repository is legitimate work, and they are the
+people most likely to do it. The risk worth naming is not self-merging but merging a token PR that
+"closes" an issue without solving it. That is a failure of maintainer integrity, which is exactly
+the trust a funder accepts by choosing a tracker, and which tracker registration makes an explicit
+opt-in by the maintainers. The lock form states it plainly, and every attestation's evidence link
+makes abuse public and attributable. An "exclude maintainers" option can follow if funders ask for
+it; adapters can list a tracker's maintainers.
+
+### Reopened items
+
+A resolution is final once attested, and what counts is the item's state when attest observes it.
+
+- **Reopened before attest observes:** the item is unresolved and nothing is published.
+  Event-driven processing keeps that window to seconds.
+- **Reopened after a payout:** final. Cardano cannot claw back, and a settling window would need a
+  scheduler (ruled out by scale-to-zero) while delaying every honest payout to guard against a
+  maintainer failure that tracker registration already assigns to maintainers.
+- **Reopened and resolved again by someone else:** a bounty opened after the first resolution pays
+  the second solver. The feed takes an update with a later time, or is minted again if it was
+  retired. Bounties settled by the first resolution stay settled.
 
 ## Not in v1
 
-- **Splitting a bounty between several contributors.** An attestation names one payee; several
-  would change the payload type, and so the escrow validator.
+- **Splitting a bounty between several contributors**, including co-authors. An attestation names
+  one payee; several would change the payload type, and so the escrow validator.
 - **Disputes or appeals.**
 - **Funder-chosen attribution oracles.** The neutral seams allow a second operator later without
   rework: escrow would read the payee from an attribution feed instead of the result feed.
+- **Contributor self-registration.** Contributors need a Trevorism account until auth can create
+  one from a provider sign-in.
 
-## Open questions
+## Plan
 
-1. **What happens to suite bounties?** "This suite passes" has no natural solver. Keep them as
-   maintenance bounties paid to the tracker's registered owner, or retire the kind?
-2. **Solver not yet registered at resolution.** The oracle cannot name an unlinked identity. Hold
-   until the deadline and tell the solver (a comment on the PR, say)? Note attest's one-day
-   maximum observation age would refuse a resolution older than a day, so work attestations need
-   their own age rule.
-3. **Self-dealing.** A maintainer can merge their own PR. Funders trust the tracker's maintainers'
-   merge gate; is that stated in the lock form, or restricted by policy?
-4. **Reopened items.** Once a resolution is attested and claimed it stands. Is that acceptable,
-   or should a reopen within some window block settlement?
-5. **Where identity linking lives.** In auth (login providers) with billing storing the verified
-   result, or in billing directly?
+Each step depends on the one before it. Preprod only, as everything else is.
 
-## First implementation
-
-GitHub end to end: the `work` service with the GitHub adapter (issue closed by merged PR, solver =
-PR author's numeric id) and webhook ingestion; GitHub OAuth identity linking with billing's
-binding locked to it; attest's generic work observer and per-item feed lifecycle; escrow's
-tracker and item picker. Preprod only, as everything else is.
-
-Identity comes first. Until binding is verified, no work bounty may pay anyone but a registered
-contributor whose identity the platform already trusts.
+1. **Identity.** auth: `LinkedIdentity`, the OAuth link flow with both verification strategies
+   (GitHub first), the lookup for services, and the `identityLinked` event. billing: owned Vendors,
+   owner-only changes, payout resolution through the owner, `externalId` retired. This step is the
+   safety boundary; until it ships, no work bounty may pay anyone but a contributor whose identity
+   the platform already trusts.
+2. **Work service.** Tracker registration gated on proven admin rights; the GitHub adapter
+   (`describe`, `resolution`, `notify`); webhook ingestion emitting `workResolved`.
+3. **attest.** The generic work observer; resolution through the identity chain; the feed
+   lifecycle (open on first attestation, retire when unreferenced); subscriptions to
+   `workResolved` and `identityLinked`; no observation age limit for work.
+4. **escrow.** The tracker and item picker, the maintainer disclosure, and refusing items that are
+   already resolved.
+5. **Retire suite bounties** from the lock form, keeping suite attestations as gates.
