@@ -1,11 +1,13 @@
 package com.trevorism.controller
 
+import com.trevorism.model.AttestationRefresh
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.SuiteObservation
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
+import com.trevorism.service.AttestationRefresher
 import com.trevorism.service.ObservationPublisher
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.MediaType
@@ -20,9 +22,11 @@ import io.swagger.v3.oas.annotations.tags.Tag
 class ObservationController {
 
     private final ObservationPublisher observations
+    private final AttestationRefresher refresher
 
-    ObservationController(ObservationPublisher observations) {
+    ObservationController(ObservationPublisher observations, AttestationRefresher refresher) {
         this.observations = observations
+        this.refresher = refresher
     }
 
     @Tag(name = "Observation Operations")
@@ -69,5 +73,13 @@ class ObservationController {
     @Post(value = "/suite/{suiteId}/publish", produces = MediaType.APPLICATION_JSON)
     SubmittedTransaction publish(String suiteId, @QueryValue(defaultValue = "preprod") String network) {
         return observations.publish(suiteId, network)
+    }
+
+    @Tag(name = "Observation Operations")
+    @Operation(summary = "Publish wherever an open bounty would settle against a fresher attestation. Open on "
+            + "purpose: the locked bounty is the authorisation, so the worst this can be made to do is pay someone")
+    @Post(value = "/refresh", produces = MediaType.APPLICATION_JSON)
+    AttestationRefresh refresh(@QueryValue(defaultValue = "preprod") String network) {
+        return refresher.refresh(network)
     }
 }

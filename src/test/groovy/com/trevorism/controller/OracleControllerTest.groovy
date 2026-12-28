@@ -14,6 +14,7 @@ import com.trevorism.service.OracleServiceTest
 import com.trevorism.service.GoogleSecretManager
 import com.trevorism.service.PlatformPublisher
 import com.trevorism.service.PublisherSigner
+import com.trevorism.service.PublishingPolicy
 import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
 import com.trevorism.service.ValidityWindow
@@ -84,7 +85,8 @@ class OracleControllerTest {
     }
 
     private final OracleController controller =
-            new OracleController(new StubService(), new StubSubmitter(), new StubPlatformPublisher())
+            new OracleController(new StubService(), new StubSubmitter(), new StubPlatformPublisher(),
+                    new PublishingPolicy(5_000_000L, 3_600_000L, 3))
 
     @Test
     void thePublisherEndpointReportsTheAddressToFund() {
@@ -93,6 +95,14 @@ class OracleControllerTest {
         assertEquals(true, identity.configured)
         assertEquals(PUBLISHER_KEY_HASH, identity.keyHash)
         assertEquals("addr_test1platformoracle", identity.address)
+    }
+
+    @Test
+    void thePublisherEndpointAlsoSaysWhatThisOracleWillBotherToSettle() {
+        PublisherIdentity identity = controller.publisher("preprod")
+
+        assertEquals(5_000_000L, identity.minBountyLovelace)
+        assertEquals(3_600_000L, identity.minPublishIntervalMillis)
     }
 
     @Test

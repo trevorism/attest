@@ -1,0 +1,64 @@
+package com.trevorism.service
+
+import com.bloxbean.cardano.client.util.HexUtil
+import com.trevorism.model.LiveFeed
+import com.trevorism.model.OpenBounty
+import com.trevorism.model.SuiteObservation
+import groovy.transform.TypeChecked
+
+import java.nio.charset.StandardCharsets
+import java.time.Duration
+import java.time.Instant
+
+@TypeChecked
+class AttestationDemand {
+
+    static List<OpenBounty> mostValuableFirst(List<OpenBounty> bounties) {
+        return bounties.sort(false) { OpenBounty bounty -> -(bounty.lovelace ?: BigInteger.ZERO) }
+    }
+
+    static boolean trustsOurFeeds(OpenBounty bounty, String feedPolicyId) {
+        return bounty.feedPolicyId && bounty.feedPolicyId == feedPolicyId
+    }
+
+    static String suiteIdIn(String subjectHex) {
+        if (!subjectHex) {
+            return null
+        }
+        try {
+            String decoded = new String(HexUtil.decodeHexString(subjectHex), StandardCharsets.UTF_8)
+            return TestSuiteObserver.requireUsableId(decoded)
+        } catch (Exception ignored) {
+            return null
+        }
+    }
+
+    static String declineReason(OpenBounty bounty, SuiteObservation observation, LiveFeed current,
+                                long nowMillis, BigInteger minLovelace, long minIntervalMillis) {
+        String bountyName = "${bounty.feedName} / ${bounty.subjectHex}"
+        if (bounty.expired || nowMillis >= bounty.deadline) {
+            return "${bountyName} expired at ${Instant.ofEpochMilli(bounty.deadline)}, so no attestation can pay it"
+        }
+        if ((bounty.lovelace ?: BigInteger.ZERO) < minLovelace) {
+            return "${bountyName} holds ${bounty.lovelace} lovelace, under the ${minLovelace} this oracle will " +
+                    "spend a transaction fee to settle"
+        }
+        if (bounty.subjectHex != observation.subjectHex) {
+            return "${bountyName} is about something this feed does not observe"
+        }
+        if (bounty.required != observation.result) {
+            return "${bountyName} pays on '${bounty.required}' and the suite last came back '${observation.result}', " +
+                    "so publishing would settle nothing"
+        }
+        if (observation.observedAt <= current.observedAt) {
+            return "${bountyName} is already as satisfied as this oracle can make it; the suite has not run since " +
+                    "${Instant.ofEpochMilli(current.observedAt)}, and republishing the same run does not make it newer"
+        }
+        if (observation.observedAt - current.observedAt < minIntervalMillis) {
+            return "${bountyName} would be served by a run only " +
+                    "${Duration.ofMillis(observation.observedAt - current.observedAt)} newer than the one on chain, " +
+                    "and this oracle publishes a feed at most once every ${Duration.ofMillis(minIntervalMillis)}"
+        }
+        return null
+    }
+}

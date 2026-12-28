@@ -19,4 +19,10 @@ class PublisherIdentity {
     String address
     @Schema(description = "Why a configured key could not be read, when it could not; absent on a healthy deployment")
     String problem
+    @Schema(description = "Smallest bounty this deployment will spend a transaction fee to settle; a bounty under "
+            + "it is never serviced and refunds at its deadline")
+    long minBountyLovelace
+    @Schema(description = "How often at most this deployment republishes one feed; a bounty whose maxStaleness is "
+            + "not comfortably longer than this can go stale between attestations and never pay")
+    long minPublishIntervalMillis
 }
