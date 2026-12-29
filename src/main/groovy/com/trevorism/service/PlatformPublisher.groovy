@@ -5,8 +5,10 @@ import com.trevorism.contract.CardanoNetwork
 import com.trevorism.model.BootstrapRequest
 import com.trevorism.model.PublishRequest
 import com.trevorism.model.PublisherIdentity
+import com.trevorism.model.RetireRequest
 import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
+import com.trevorism.model.UtxoReference
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 
@@ -55,6 +57,12 @@ class PlatformPublisher {
     SubmittedTransaction publishWork(WorkAttestation work) {
         WorkAttestation ours = work.signedAs(ourKeyHash(null), ourAddress(null, work.network))
         return signAndSubmit(oracleService.prepareWorkPublish(ours).cborHex, ours.network, ours.publisherKeyHash)
+    }
+
+    SubmittedTransaction retire(String networkName, UtxoReference oracleUtxo) {
+        RetireRequest ours = new RetireRequest(network: networkName, publisherKeyHash: ourKeyHash(null),
+                publisherAddress: ourAddress(null, networkName), oracleUtxo: oracleUtxo)
+        return signAndSubmit(oracleService.prepareRetire(ours).cborHex, networkName, ours.publisherKeyHash)
     }
 
     private PublishRequest addressedToUs(PublishRequest request) {

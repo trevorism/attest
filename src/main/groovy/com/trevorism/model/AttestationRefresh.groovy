@@ -21,4 +21,8 @@ class AttestationRefresh {
     List<SubmittedTransaction> claimed = []
     @Schema(description = "Why a bounty with a qualifying attestation was not claimed by this call")
     List<String> unclaimed = []
+    @Schema(description = "Work feeds no open bounty depends on any more, closed to return the ada parked at them")
+    List<SubmittedTransaction> retired = []
+    @Schema(description = "Why an idle work feed was left open by this call")
+    List<String> unretired = []
 }

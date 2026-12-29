@@ -69,6 +69,18 @@ class AttestationRefresherTest {
             return new PublisherIdentity(configured: configured, network: networkName, problem: problem,
                     keyHash: configured && !problem ? OUR_KEY_HASH : null)
         }
+
+        List<UtxoReference> retired = []
+        RuntimeException retireFailure
+
+        @Override
+        SubmittedTransaction retire(String networkName, UtxoReference oracleUtxo) {
+            if (retireFailure) {
+                throw retireFailure
+            }
+            retired << oracleUtxo
+            return new SubmittedTransaction("retire-${retired.size()}".toString(), networkName, true, null)
+        }
     }
 
     static class StubObservationPublisher extends ObservationPublisher {
@@ -203,7 +215,7 @@ class AttestationRefresherTest {
             work.outcome = (WorkOutcome) options.workOutcome
         }
         return [new PinnedRefresher(oracleService, platform, publisher, board, policy, sweeper, confirmation, work),
-                publisher, sweeper, confirmation, work]
+                publisher, sweeper, confirmation, work, platform]
     }
 
     @Test
@@ -524,5 +536,138 @@ class AttestationRefresherTest {
         refresher.refresh("preprod")
 
         assertTrue(work.served.isEmpty())
+    }
+
+    static LiveFeed workFeed(String itemId, String txHash = "ee".repeat(32)) {
+        return new LiveFeed(feedName: "work:${itemId}".toString(), feedPolicyId: OUR_POLICY,
+                utxo: new UtxoReference(txHash: txHash, outputIndex: 0), sequence: 1L, observedAt: 1L)
+    }
+
+    static OpenBounty workBountyFor(String itemId, Map overrides = [:]) {
+        return bounty([feedName: "work:${itemId}".toString(), subjectHex: WorkObserver.subjectHexOf(itemId),
+                       required: "resolved"] + overrides)
+    }
+
+    @Test
+    void aScopedRefreshServesOnlyTheBountiesOnTheFeedsItWasAskedAbout() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work) = built(bounties: [bounty(), workBounty()])
+
+        AttestationRefresh answer = refresher.refresh("preprod", [WORK_FEED] as Set)
+
+        assertEquals(1, answer.considered)
+        assertEquals([WORK_FEED], work.served*.getAt(0))
+        assertTrue(publisher.publishedSuites.isEmpty())
+    }
+
+    @Test
+    void aRequestArrivingDuringAScopedRefreshEarnsAFullPass() {
+        HeldOracle oracle = new HeldOracle()
+        AttestationRefresher refresher = new PinnedRefresher(oracle, new StubPlatformPublisher(), new StubObservationPublisher(),
+                new StubBountyBoard([bounty(), workBounty()]), new PublishingPolicy(MIN_LOVELACE, MIN_INTERVAL, 3),
+                new RecordingSweeper(false), new ScriptedConfirmation(null), new StubWorkBounties())
+        ExecutorService pool = Executors.newSingleThreadExecutor()
+        Future<AttestationRefresh> first = pool.submit(
+                { -> refresher.refresh("preprod", [WORK_FEED] as Set) } as Callable<AttestationRefresh>)
+        assertTrue(oracle.entered.await(10, TimeUnit.SECONDS))
+
+        AttestationRefresh second = refresher.refresh("preprod")
+        oracle.release.countDown()
+        AttestationRefresh firstAnswer = first.get(10, TimeUnit.SECONDS)
+        pool.shutdown()
+
+        assertTrue(second.declined.first().contains("already running"), second.declined.toString())
+        assertEquals(2, oracle.passes.get())
+        assertEquals(2, firstAnswer.considered)
+    }
+
+    @Test
+    void anIdleWorkFeedIsRetiredOnceNoOpenBountyDependsOnIt() {
+        LiveFeed idle = workFeed("111")
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work, StubPlatformPublisher platform) =
+                built(sweeps: true, bounties: [], feeds: [onChain(), idle])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals([idle.utxo], platform.retired)
+        assertEquals(["retire-1"], answer.retired*.transactionId)
+    }
+
+    @Test
+    void aWorkFeedAnOpenBountyDependsOnIsKept() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work, StubPlatformPublisher platform) =
+                built(sweeps: true, bounties: [workBountyFor("111")], feeds: [workFeed("111")])
+
+        refresher.refresh("preprod")
+
+        assertTrue(platform.retired.isEmpty())
+    }
+
+    @Test
+    void bountiesThatExpiredOrTrustAnotherOracleDoNotKeepAWorkFeedOpen() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work, StubPlatformPublisher platform) =
+                built(sweeps: true, feeds: [workFeed("111", "a1".repeat(32)), workFeed("222", "b2".repeat(32))],
+                        bounties: [workBountyFor("111", [expired: true]),
+                                   workBountyFor("222", [feedPolicyId: SOMEONE_ELSES_POLICY])])
+
+        refresher.refresh("preprod")
+
+        assertEquals(["a1".repeat(32), "b2".repeat(32)] as Set, platform.retired*.txHash as Set)
+    }
+
+    @Test
+    void aSuiteFeedIsNeverRetiredEvenWithNoBountyOnIt() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work, StubPlatformPublisher platform) =
+                built(sweeps: true, bounties: [], feeds: [onChain()])
+
+        refresher.refresh("preprod")
+
+        assertTrue(platform.retired.isEmpty())
+    }
+
+    @Test
+    void nothingIsRetiredWhereSweepingIsOffOrTheRefreshIsScoped() {
+        def (AttestationRefresher off, StubObservationPublisher p1, RecordingSweeper s1, ScriptedConfirmation c1,
+             StubWorkBounties w1, StubPlatformPublisher offPlatform) = built(bounties: [], feeds: [workFeed("111")])
+        off.refresh("preprod")
+
+        def (AttestationRefresher scoped, StubObservationPublisher p2, RecordingSweeper s2, ScriptedConfirmation c2,
+             StubWorkBounties w2, StubPlatformPublisher scopedPlatform) =
+                built(sweeps: true, bounties: [], feeds: [workFeed("111")])
+        scoped.refresh("preprod", ["work:222"] as Set)
+
+        assertTrue(offPlatform.retired.isEmpty())
+        assertTrue(scopedPlatform.retired.isEmpty())
+    }
+
+    @Test
+    void aRefreshRetiresAtMostThreeIdleFeedsAndSaysHowManyWait() {
+        List<LiveFeed> idle = (1..5).collect { int n -> workFeed("${n}".toString(), "${n}".repeat(64)) }
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work, StubPlatformPublisher platform) =
+                built(sweeps: true, bounties: [], feeds: idle)
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(AttestationRefresher.MAX_RETIREMENTS_PER_REFRESH, platform.retired.size())
+        assertTrue(answer.unretired.last().contains("2 more idle work feeds"), answer.unretired.toString())
+    }
+
+    @Test
+    void aFeedThatCannotBeRetiredIsReportedRatherThanThrown() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work, StubPlatformPublisher platform) =
+                built(sweeps: true, bounties: [], feeds: [workFeed("111")])
+        platform.retireFailure = new IllegalStateException("the publisher cannot cover the fee")
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(answer.retired.isEmpty())
+        assertTrue(answer.unretired[0].contains("work:111 could not be retired: the publisher cannot cover the fee"),
+                answer.unretired.toString())
     }
 }

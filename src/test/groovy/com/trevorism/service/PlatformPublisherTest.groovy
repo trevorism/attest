@@ -3,6 +3,7 @@ package com.trevorism.service
 import com.trevorism.contract.AttestationPayload
 import com.trevorism.model.BootstrapRequest
 import com.trevorism.model.PublishRequest
+import com.trevorism.model.RetireRequest
 import com.trevorism.model.PublisherIdentity
 import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
@@ -44,6 +45,13 @@ class PlatformPublisherTest {
 
         WorkAttestation workOpened
         WorkAttestation workPublished
+        RetireRequest retired
+
+        @Override
+        UnsignedTransaction prepareRetire(RetireRequest request) {
+            this.retired = request
+            return new UnsignedTransaction(PREPARED_CBOR, request.network, "sign it")
+        }
 
         @Override
         UnsignedTransaction prepareWorkBootstrap(WorkAttestation work) {
@@ -330,5 +338,18 @@ class PlatformPublisherTest {
         assertEquals("cbf1187aeed94ffd4e04fd35a89e805047cb9e7e127a6e216eb1910c", oracleService.workPublished.publisherKeyHash)
         assertEquals("aa".repeat(32), oracleService.workPublished.oracleUtxo.txHash)
         assertEquals(1, oracleService.workPublished.evidence.size())
+    }
+
+    @Test
+    void aWorkFeedIsRetiredAsThisDeploymentsOwnOracle() {
+        def (PlatformPublisher publisher, StubOracleService oracleService, RecordingSubmitter submitter) = built()
+
+        SubmittedTransaction submitted = publisher.retire("preprod", new UtxoReference(txHash: "ee".repeat(32), outputIndex: 0))
+
+        assertEquals("txid", submitted.transactionId)
+        assertEquals("cbf1187aeed94ffd4e04fd35a89e805047cb9e7e127a6e216eb1910c", oracleService.retired.publisherKeyHash)
+        assertEquals("addr_test1platformoracle", oracleService.retired.publisherAddress)
+        assertEquals("ee".repeat(32), oracleService.retired.oracleUtxo.txHash)
+        assertEquals("a100d9010281witness", submitter.submitted.witnessHex)
     }
 }
