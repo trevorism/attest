@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 @TypeChecked
 class AttestationRefresher {
 
+    static final int MAX_RETIREMENTS_PER_REFRESH = 3
+
     private final OracleService oracleService
     private final PlatformPublisher platformPublisher
     private final ObservationPublisher publisher
@@ -41,6 +43,10 @@ class AttestationRefresher {
     }
 
     AttestationRefresh refresh(String networkName) {
+        return refresh(networkName, null)
+    }
+
+    AttestationRefresh refresh(String networkName, Set<String> onlyFeeds) {
         String key = networkName?.trim()?.toLowerCase() ?: ""
         running.putIfAbsent(key, new AtomicBoolean())
         askedAgain.putIfAbsent(key, new AtomicBoolean())
@@ -52,9 +58,9 @@ class AttestationRefresher {
                     "${networkName}; it will make one more pass when it finishes, which covers this one").toString()])
         }
         try {
-            AttestationRefresh answer = null
-            while (answer == null || again.getAndSet(false)) {
-                answer = combined(answer, refreshOnce(networkName))
+            AttestationRefresh answer = refreshOnce(networkName, onlyFeeds)
+            while (again.getAndSet(false)) {
+                answer = combined(answer, refreshOnce(networkName, null))
             }
             return answer
         } finally {
@@ -68,30 +74,36 @@ class AttestationRefresher {
         }
         later.published.addAll(0, earlier.published)
         later.claimed.addAll(0, earlier.claimed)
+        later.retired.addAll(0, earlier.retired)
         return later
     }
 
-    private AttestationRefresh refreshOnce(String networkName) {
+    private AttestationRefresh refreshOnce(String networkName, Set<String> onlyFeeds) {
         String keyHash = ourKeyHash(networkName)
         String feedPolicyId = oracleService.describe(networkName, keyHash).feedPolicyId
         List<LiveFeed> feeds = oracleService.listFeeds(networkName, keyHash)
         List<OpenBounty> bounties = bountyBoard.openOn(networkName)
+        List<OpenBounty> inScope = onlyFeeds == null ? bounties :
+                bounties.findAll { OpenBounty bounty -> bounty.feedName in onlyFeeds }
 
-        AttestationRefresh answer = new AttestationRefresh(network: networkName, considered: bounties.size())
+        AttestationRefresh answer = new AttestationRefresh(network: networkName, considered: inScope.size())
         Set<String> served = new HashSet<>()
         long now = clock()
 
-        for (OpenBounty bounty : AttestationDemand.mostValuableFirst(bounties)) {
+        for (OpenBounty bounty : AttestationDemand.mostValuableFirst(inScope)) {
             serve(bounty, feeds, feedPolicyId, networkName, now, served, answer)
         }
         if (sweeper.sweepsOn(networkName)) {
-            sweepOnceConfirmed(networkName, keyHash, feeds, bounties, feedPolicyId, answer)
+            List<LiveFeed> current = sweepOnceConfirmed(networkName, keyHash, feeds, inScope, feedPolicyId, answer)
+            if (onlyFeeds == null) {
+                retireIdleWorkFeeds(networkName, current, bounties, feedPolicyId, answer)
+            }
         }
         return answer
     }
 
-    private void sweepOnceConfirmed(String networkName, String keyHash, List<LiveFeed> feeds,
-                                    List<OpenBounty> bounties, String feedPolicyId, AttestationRefresh answer) {
+    private List<LiveFeed> sweepOnceConfirmed(String networkName, String keyHash, List<LiveFeed> feeds,
+                                              List<OpenBounty> bounties, String feedPolicyId, AttestationRefresh answer) {
         List<LiveFeed> current = confirmation.await(networkName, keyHash, answer.published, feeds)
         if (!PublishConfirmation.confirmed(current, answer.published)) {
             answer.unclaimed.add("An attestation this call published had not reached the chain in time, so the " +
@@ -99,6 +111,29 @@ class AttestationRefresher {
         }
         sweeper.sweep(networkName, bounties, current, feedPolicyId, clock(),
                 policy.minBountyLovelace, answer)
+        return current
+    }
+
+    private void retireIdleWorkFeeds(String networkName, List<LiveFeed> feeds, List<OpenBounty> bounties,
+                                     String feedPolicyId, AttestationRefresh answer) {
+        long now = clock()
+        Set<String> depended = bounties.findAll { OpenBounty bounty ->
+            AttestationDemand.trustsOurFeeds(bounty, feedPolicyId) && !bounty.expired && now < bounty.deadline
+        }.collect { OpenBounty bounty -> bounty.feedName } as Set<String>
+        List<LiveFeed> idle = feeds.findAll { LiveFeed feed ->
+            WorkObserver.isWorkFeed(feed.feedName) && !(feed.feedName in depended)
+        }
+        idle.take(MAX_RETIREMENTS_PER_REFRESH).each { LiveFeed feed ->
+            try {
+                answer.retired.add(platformPublisher.retire(networkName, feed.utxo))
+            } catch (Exception e) {
+                answer.unretired.add("${feed.feedName} could not be retired: ${e.message}".toString())
+            }
+        }
+        if (idle.size() > MAX_RETIREMENTS_PER_REFRESH) {
+            answer.unretired.add(("${idle.size() - MAX_RETIREMENTS_PER_REFRESH} more idle work feeds wait for the " +
+                    "next refresh; this call retires at most ${MAX_RETIREMENTS_PER_REFRESH}").toString())
+        }
     }
 
     private void serve(OpenBounty bounty, List<LiveFeed> feeds, String feedPolicyId, String networkName,

@@ -4,11 +4,13 @@ import com.trevorism.model.AttestationRefresh
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.SuiteObservation
 import com.trevorism.model.TestRunEvent
+import com.trevorism.model.WorkResolvedEvent
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.AttestationRefresher
 import com.trevorism.service.ObservationPublisher
 import com.trevorism.service.PublishingPolicy
 import com.trevorism.service.TestRunTrigger
+import com.trevorism.service.WorkTrigger
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
@@ -106,10 +108,53 @@ class ObservationControllerTest {
         }
     }
 
+    static class RecordingWorkTrigger extends WorkTrigger {
+        List<List> calls = []
+
+        RecordingWorkTrigger() {
+            super(null, null)
+        }
+
+        @Override
+        AttestationRefresh check(String networkName, String itemId) {
+            calls << ["check", networkName, itemId]
+            return new AttestationRefresh(network: networkName, considered: 1)
+        }
+
+        @Override
+        AttestationRefresh resolved(String networkName, WorkResolvedEvent event) {
+            calls << ["resolved", networkName, event.itemIds]
+            return new AttestationRefresh(network: networkName, considered: 2)
+        }
+    }
+
     static ObservationController controllerFor(StubObservationPublisher observations,
                                                StubAttestationRefresher refresher = new StubAttestationRefresher(),
-                                               RecordingTrigger trigger = new RecordingTrigger()) {
-        return new ObservationController(observations, refresher, trigger)
+                                               RecordingTrigger trigger = new RecordingTrigger(),
+                                               RecordingWorkTrigger work = new RecordingWorkTrigger()) {
+        return new ObservationController(observations, refresher, trigger, work)
+    }
+
+    @Test
+    void checkingAWorkItemIsHandedToTheWorkTriggerForItsNetwork() {
+        RecordingWorkTrigger work = new RecordingWorkTrigger()
+
+        AttestationRefresh answer = controllerFor(new StubObservationPublisher(), new StubAttestationRefresher(),
+                new RecordingTrigger(), work).checkWork("917267905328938830", "preprod")
+
+        assertEquals([["check", "preprod", "917267905328938830"]], work.calls)
+        assertEquals(1, answer.considered)
+    }
+
+    @Test
+    void aWorkResolvedEventIsHandedToTheWorkTriggerForTheNetworkTheSubscriptionNames() {
+        RecordingWorkTrigger work = new RecordingWorkTrigger()
+
+        AttestationRefresh answer = controllerFor(new StubObservationPublisher(), new StubAttestationRefresher(),
+                new RecordingTrigger(), work).workResolved(new WorkResolvedEvent(itemIds: ["1", "2"]), "preprod")
+
+        assertEquals([["resolved", "preprod", ["1", "2"]]], work.calls)
+        assertEquals(2, answer.considered)
     }
 
     @Test

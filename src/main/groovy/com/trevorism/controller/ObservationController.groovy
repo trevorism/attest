@@ -8,9 +8,11 @@ import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
 import com.trevorism.model.TestRunEvent
+import com.trevorism.model.WorkResolvedEvent
 import com.trevorism.service.AttestationRefresher
 import com.trevorism.service.ObservationPublisher
 import com.trevorism.service.TestRunTrigger
+import com.trevorism.service.WorkTrigger
 import io.micronaut.core.annotation.Nullable
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Body
@@ -27,11 +29,14 @@ class ObservationController {
     private final ObservationPublisher observations
     private final AttestationRefresher refresher
     private final TestRunTrigger trigger
+    private final WorkTrigger work
 
-    ObservationController(ObservationPublisher observations, AttestationRefresher refresher, TestRunTrigger trigger) {
+    ObservationController(ObservationPublisher observations, AttestationRefresher refresher, TestRunTrigger trigger,
+                          WorkTrigger work) {
         this.observations = observations
         this.refresher = refresher
         this.trigger = trigger
+        this.work = work
     }
 
     @Tag(name = "Observation Operations")
@@ -95,5 +100,21 @@ class ObservationController {
     @Post(value = "/test-finished", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
     AttestationRefresh testFinished(@Body TestRunEvent event, @QueryValue(defaultValue = "preprod") String network) {
         return trigger.finished(network, event)
+    }
+
+    @Tag(name = "Observation Operations")
+    @Operation(summary = "Check one work item now: publish and claim wherever an open bounty on its feed would settle. "
+            + "Open on purpose, like refresh; a solver presses it after posting a payout claim")
+    @Post(value = "/work/{itemId}/check", produces = MediaType.APPLICATION_JSON)
+    AttestationRefresh checkWork(String itemId, @QueryValue(defaultValue = "preprod") String network) {
+        return work.check(network, itemId)
+    }
+
+    @Tag(name = "Observation Operations")
+    @Operation(summary = "The workResolved topic's push endpoint: when docket hears that a tracker changed, check the "
+            + "items it names. Open on purpose, like test-finished, and costs nothing when no bounty waits on them")
+    @Post(value = "/work-resolved", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
+    AttestationRefresh workResolved(@Body WorkResolvedEvent event, @QueryValue(defaultValue = "preprod") String network) {
+        return work.resolved(network, event)
     }
 }
