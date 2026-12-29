@@ -14,6 +14,7 @@ import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.common.model.Networks
+import com.bloxbean.cardano.client.metadata.MetadataMap
 import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.transaction.spec.Transaction
 import com.bloxbean.cardano.client.transaction.spec.TransactionOutput
@@ -278,5 +279,61 @@ class OracleTransactionEvaluationTest {
                     fundingUtxos: [],
                     payload: payload()))
         }
+    }
+
+    static final String WORK_FEED = "work:917267905328938830"
+    static final long THIRTY_DAYS = 30L * 86_400_000L
+
+    static Utxo workOracleUtxo(long observedAt) {
+        AttestationDatum datum = AttestationDatumCodec.forPayload(payload(observedAt, WORK_FEED), 1L)
+        return Utxo.builder()
+                .txHash("bb".repeat(32))
+                .outputIndex(0)
+                .address(oracleAddress())
+                .amount([Amount.lovelace(ORACLE_LOVELACE), Amount.asset(feedUnit(WORK_FEED), BigInteger.ONE)])
+                .inlineDatum(HexUtil.encodeHexString(AttestationDatumCodec.serialize(datum)))
+                .build()
+    }
+
+    @Test
+    void aWorkFeedIsMintedUnderItsItemNameWithTheEvidenceBesideThePayload() {
+        OracleTransactionBuilder builder = new EvaluatingBuilder([publisherUtxo()])
+
+        String cbor = builder.prepareFeedBootstrap("preprod", new FeedBootstrapContext(
+                publisherAddress: PUBLISHER_ADDRESS,
+                fundingUtxos: [publisherUtxo()],
+                payload: payload(OBSERVED_AT - THIRTY_DAYS, WORK_FEED),
+                evidence: [contribution: "https://github.com/trevorism/attest/pull/57",
+                           claim       : "https://github.com/trevorism/attest/pull/57#issuecomment-8112962190"]))
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+
+        assertEquals(WORK_FEED, new String(transaction.body.mint[0].assets[0].nameAsBytes, StandardCharsets.UTF_8))
+        assertTrue(oracleOutputOf(transaction).value.multiAssets[0].assets[0].value == BigInteger.ONE)
+        MetadataMap entry = (MetadataMap) transaction.auxiliaryData.metadata.get(BigInteger.valueOf(AttestationMetadataCodec.LABEL))
+        assertTrue(entry.get(AttestationMetadataCodec.EVIDENCE_KEY) instanceof MetadataMap)
+        assertTrue(transaction.witnessSet.redeemers[0].exUnits.mem > BigInteger.ZERO)
+    }
+
+    @Test
+    void aWorkUpdatePassesTheValidatorForAResolutionAMonthOldWhenTheWindowReachesBackToIt() {
+        long resolvedAt = OBSERVED_AT - THIRTY_DAYS
+        Utxo earlier = workOracleUtxo(resolvedAt - THIRTY_DAYS)
+        OracleTransactionBuilder builder = new EvaluatingBuilder([earlier, publisherUtxo()])
+
+        String cbor = builder.prepareUpdate("preprod", new OracleUpdateContext(
+                oracleUtxo: earlier,
+                publisherAddress: PUBLISHER_ADDRESS,
+                fundingUtxos: [publisherUtxo()],
+                payload: payload(resolvedAt, WORK_FEED),
+                validFromSlot: slotAt(resolvedAt - 60_000L),
+                validToSlot: slotAt(OBSERVED_AT + 600_000L),
+                evidence: [claim: "https://github.com/trevorism/attest/pull/57#issuecomment-8112962190"]))
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+
+        AttestationDatum next = AttestationDatumCodec.deserialize(oracleOutputOf(transaction).inlineDatum.serializeToBytes())
+        assertEquals(WORK_FEED, next.feedId)
+        assertEquals(resolvedAt, next.observedAt)
+        assertEquals(2L, next.sequence)
+        assertTrue(transaction.witnessSet.redeemers[0].exUnits.mem > BigInteger.ZERO)
     }
 }

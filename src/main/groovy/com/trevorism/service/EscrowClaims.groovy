@@ -10,8 +10,6 @@ import jakarta.inject.Singleton
 @Singleton
 class EscrowClaims {
 
-    private static final int MAX_CAUSE_DEPTH = 10
-
     private final SecureHttpClient httpClient
     private final String escrowUrl
     private final ObjectMapper objectMapper = new ObjectMapper()
@@ -46,7 +44,7 @@ class EscrowClaims {
     }
 
     private RuntimeException refusalFor(Exception e) {
-        HttpResponseBodyException refused = responseExceptionIn(e)
+        HttpResponseBodyException refused = HttpRefusal.foundIn(e)
         if (!refused) {
             return new IllegalStateException("Could not reach the escrow service to build a claim: ${e.message}", e)
         }
@@ -81,14 +79,4 @@ class EscrowClaims {
         return cborHex
     }
 
-    private static HttpResponseBodyException responseExceptionIn(Throwable thrown) {
-        Throwable candidate = thrown
-        for (int depth = 0; candidate && depth < MAX_CAUSE_DEPTH; depth++) {
-            if (candidate instanceof HttpResponseBodyException) {
-                return (HttpResponseBodyException) candidate
-            }
-            candidate = candidate.cause === candidate ? null : candidate.cause
-        }
-        return null
-    }
 }

@@ -1,0 +1,60 @@
+package com.trevorism.service
+
+import com.trevorism.contract.AttestationPayload
+import com.trevorism.model.LiveFeed
+import com.trevorism.model.OpenBounty
+import groovy.transform.TypeChecked
+import jakarta.inject.Singleton
+
+@Singleton
+@TypeChecked
+class WorkBounties {
+
+    private final WorkObserver observer
+    private final PlatformPublisher platformPublisher
+
+    WorkBounties(WorkObserver observer, PlatformPublisher platformPublisher) {
+        this.observer = observer
+        this.platformPublisher = platformPublisher
+    }
+
+    WorkOutcome serve(OpenBounty bounty, LiveFeed current, String networkName, long nowMillis, BigInteger minLovelace) {
+        String name = "${bounty.feedName} / ${bounty.subjectHex}"
+        String itemId = WorkObserver.itemIdIn(bounty)
+        if (!itemId) {
+            return WorkOutcome.declinedBecause("${name} names a work feed, but is not about the item that feed is named for")
+        }
+        WorkObservation observation
+        try {
+            observation = observer.observe(itemId, networkName)
+        } catch (Exception e) {
+            return WorkOutcome.declinedBecause("${name} could not be observed: ${e.message}")
+        }
+        String reason = AttestationDemand.workDeclineReason(bounty, observation, current, nowMillis, minLovelace)
+        if (reason) {
+            return WorkOutcome.declinedBecause(reason)
+        }
+        try {
+            WorkAttestation work = attestationOf(observation, current, networkName)
+            return WorkOutcome.publishedBy(current ? platformPublisher.publishWork(work) : platformPublisher.bootstrapWork(work))
+        } catch (Exception e) {
+            return WorkOutcome.declinedBecause("${name} would have been paid, but publishing failed: ${e.message}")
+        }
+    }
+
+    static WorkAttestation attestationOf(WorkObservation observation, LiveFeed current, String networkName) {
+        VerifiedPayee payee = observation.verdict?.payee
+        if (!observation.resolved || !payee) {
+            throw new IllegalArgumentException("${observation.ref} has no resolution with a qualifying payout claim " +
+                    "to attest to")
+        }
+        return new WorkAttestation(
+                network: networkName,
+                payload: new AttestationPayload(feedId: observation.feedId, subjectHex: observation.subjectHex,
+                        result: WorkObserver.RESOLVED, observedAt: observation.resolvedAt,
+                        nonceHex: ObservationPublisher.freshNonce()),
+                payee: payee,
+                evidence: [contribution: observation.resolution.contribution.url, claim: payee.commentUrl],
+                oracleUtxo: current?.utxo)
+    }
+}

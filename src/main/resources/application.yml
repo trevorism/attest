@@ -21,6 +21,8 @@ testing:
   url: https://testing.trevorism.com
 escrow:
   url: https://escrow.trade.trevorism.com
+docket:
+  url: https://docket.project.trevorism.com
 cardano:
   observation:
     contributor-id: github:trevorism

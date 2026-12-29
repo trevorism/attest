@@ -93,4 +93,53 @@ class AttestationMetadataCodecTest {
         assertEquals(20261226L, AttestationMetadataCodec.LABEL)
         assertEquals("p", AttestationMetadataCodec.PAYLOAD_KEY)
     }
+
+    private static MetadataMap entryOf(Metadata metadata) {
+        return (MetadataMap) metadata.get(BigInteger.valueOf(AttestationMetadataCodec.LABEL))
+    }
+
+    private static String rejoined(MetadataList chunks) {
+        return (0..<chunks.size()).collect { int index -> (String) chunks.getValueAt(index) }.join("")
+    }
+
+    @Test
+    void evidenceLinksArePublishedBesideThePayloadWithoutDisturbingIt() {
+        String claim = "https://github.com/trevorism/attest/pull/57#issuecomment-8112962190"
+        Metadata metadata = AttestationMetadataCodec.forPayload(payload(),
+                [contribution: "https://github.com/trevorism/attest/pull/57", claim: claim])
+
+        MetadataMap evidence = (MetadataMap) entryOf(metadata).get(AttestationMetadataCodec.EVIDENCE_KEY)
+        assertEquals("https://github.com/trevorism/attest/pull/57",
+                rejoined((MetadataList) evidence.get("contribution")))
+        assertEquals(claim, rejoined((MetadataList) evidence.get("claim")))
+        assertEquals(AttestationPayloadCodec.claimHash(payload()), HexUtil.encodeHexString(Blake2bUtil.blake2bHash256(
+                AttestationMetadataCodec.reassemble(publishedChunks(metadata)))))
+    }
+
+    @Test
+    void withoutEvidenceThereIsNoEvidenceEntry() {
+        assertEquals(null, entryOf(AttestationMetadataCodec.forPayload(payload())).get(AttestationMetadataCodec.EVIDENCE_KEY))
+    }
+
+    @Test
+    void longLinksAreSplitIntoPiecesTheLedgerAccepts() {
+        String link = "https://example.com/" + "a".repeat(150)
+
+        List<String> pieces = AttestationMetadataCodec.textChunksOf(link)
+
+        assertEquals(link, pieces.join(""))
+        assertTrue(pieces.every { String piece -> piece.getBytes("UTF-8").length <= AttestationMetadataCodec.MAX_CHUNK_BYTES })
+        assertEquals(3, pieces.size())
+    }
+
+    @Test
+    void aCharacterIsNeverSplitAcrossPieces() {
+        String link = "\u00e9".repeat(40)
+
+        List<String> pieces = AttestationMetadataCodec.textChunksOf(link)
+
+        assertEquals(link, pieces.join(""))
+        assertTrue(pieces.every { String piece -> piece.getBytes("UTF-8").length <= AttestationMetadataCodec.MAX_CHUNK_BYTES })
+        assertEquals([32, 8], pieces*.length())
+    }
 }

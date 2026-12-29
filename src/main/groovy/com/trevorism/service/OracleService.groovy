@@ -28,6 +28,8 @@ import jakarta.inject.Singleton
 @TypeChecked
 class OracleService {
 
+    static final long NO_OBSERVATION_AGE_LIMIT = Long.MAX_VALUE
+
     static final String SIGN_AND_SUBMIT =
             "Sign this CBOR with the publisher wallet, then post it to /api/oracle/submit; this deployment " +
                     "signs only as the publisher at /api/oracle/publisher, never on another publisher's behalf"
@@ -119,6 +121,46 @@ class OracleService {
         return new AttestationPayload(feedId: payload.feedId, subjectHex: payload.subjectHex,
                 result: payload.result, payeeAddress: address, observedAt: payload.observedAt,
                 nonceHex: payload.nonceHex)
+    }
+
+    UnsignedTransaction prepareWorkBootstrap(WorkAttestation work) {
+        Network network = CardanoNetwork.resolve(work.network)
+        OracleTransactionBuilder builder = builderFor(work.publisherKeyHash)
+        ValidityWindow.requireObservable(now(), observedAt(work.payload), NO_OBSERVATION_AGE_LIMIT)
+
+        FeedBootstrapContext context = new FeedBootstrapContext(
+                publisherAddress: work.publisherAddress,
+                fundingUtxos: funding(network, null, work.publisherAddress),
+                payload: payableToClaimant(work),
+                evidence: work.evidence)
+        return unsigned(builder.prepareFeedBootstrap(work.network, context), work.network)
+    }
+
+    UnsignedTransaction prepareWorkPublish(WorkAttestation work) {
+        Network network = CardanoNetwork.resolve(work.network)
+        OracleTransactionBuilder builder = builderFor(work.publisherKeyHash)
+        ValidityWindow window = ValidityWindow.around(network, now(), observedAt(work.payload), NO_OBSERVATION_AGE_LIMIT)
+
+        OracleUpdateContext context = new OracleUpdateContext(
+                oracleUtxo: resolver.resolve(network, "oracle", work.oracleUtxo),
+                publisherAddress: work.publisherAddress,
+                fundingUtxos: funding(network, null, work.publisherAddress),
+                payload: payableToClaimant(work),
+                validFromSlot: window.fromSlot,
+                validToSlot: window.toSlot,
+                evidence: work.evidence)
+        return unsigned(builder.prepareUpdate(work.network, context), work.network)
+    }
+
+    private static AttestationPayload payableToClaimant(WorkAttestation work) {
+        if (!work.payee) {
+            throw new IllegalArgumentException("A work attestation pays whoever signed the qualifying payout claim, " +
+                    "and there is none")
+        }
+        CardanoNetwork.requireAddressOn("payee", work.payee.address, CardanoNetwork.resolve(work.network))
+        AttestationPayload payload = work.payload
+        return new AttestationPayload(feedId: payload.feedId, subjectHex: payload.subjectHex, result: payload.result,
+                payeeAddress: work.payee.address, observedAt: payload.observedAt, nonceHex: payload.nonceHex)
     }
 
     UnsignedTransaction prepareRetire(RetireRequest request) {
