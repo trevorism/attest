@@ -1,0 +1,88 @@
+package com.trevorism.service
+
+import com.trevorism.http.util.HttpResponseBodyException
+import com.trevorism.https.SecureHttpClient
+import com.trevorism.model.WorkResolution
+import org.junit.jupiter.api.Test
+
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertFalse
+import static org.junit.jupiter.api.Assertions.assertNull
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
+class DocketClientTest {
+
+    static final String DOCKET = "https://docket.project.trevorism.com"
+    static final String RESOLVED = """{"itemId":"917267905328938830","ref":"github:trevorism/attest#42","resolved":true,
+        "resolvedAt":1798349975000,"contribution":{"ref":"github:trevorism/attest/pull/57",
+        "url":"https://github.com/trevorism/attest/pull/57","accepted":true,"author":"github:583231",
+        "authorLogin":"octocat","claims":[{"url":"https://github.com/trevorism/attest/pull/57#issuecomment-1",
+        "body":"trevorism-bounty-claim/v1","author":"github:583231","createdAt":1798350000000,"edited":false}]},
+        "addedByALaterDocket":"ignored"}"""
+
+    List<String> requested = []
+
+    DocketClient answering(String docketUrl = DOCKET, Closure<String> answer) {
+        SecureHttpClient client = [get: { String url ->
+            requested << url
+            return answer(url)?.toString()
+        }] as SecureHttpClient
+        return new DocketClient(client, docketUrl)
+    }
+
+    DocketClient refusing(int statusCode) {
+        return answering { throw new RuntimeException(new HttpResponseBodyException(statusCode, "refused", "{}")) }
+    }
+
+    @Test
+    void aResolutionIsReadWithItsContributionAndClaims() {
+        WorkResolution resolution = answering { RESOLVED }.resolutionOf("917267905328938830")
+
+        assertEquals("${DOCKET}/api/item/917267905328938830/resolution".toString(), requested[0])
+        assertEquals("917267905328938830", resolution.itemId)
+        assertTrue(resolution.resolved)
+        assertEquals(1798349975000L, resolution.resolvedAt)
+        assertEquals("github:583231", resolution.contribution.author)
+        assertEquals(1, resolution.contribution.claims.size())
+        assertFalse(resolution.contribution.claims[0].edited)
+        assertEquals(1798350000000L, resolution.contribution.claims[0].createdAt)
+    }
+
+    @Test
+    void aTrailingSlashOnTheConfiguredUrlIsNotDoubled() {
+        answering("${DOCKET}/") { RESOLVED }.resolutionOf("1")
+
+        assertEquals("${DOCKET}/api/item/1/resolution".toString(), requested[0])
+    }
+
+    @Test
+    void anItemDocketDoesNotKnowHasNoResolution() {
+        assertNull(refusing(404).resolutionOf("1"))
+    }
+
+    @Test
+    void anyOtherRefusalIsAFailureThatSaysWhatDocketAnswered() {
+        IllegalStateException thrown = assertThrows(IllegalStateException) { refusing(502).resolutionOf("1") }
+        assertTrue(thrown.message.contains("502"), thrown.message)
+    }
+
+    @Test
+    void anUnreachableDocketSaysSo() {
+        IllegalStateException thrown = assertThrows(IllegalStateException) {
+            answering { throw new RuntimeException("connection refused") }.resolutionOf("1")
+        }
+        assertTrue(thrown.message.contains("connection refused"), thrown.message)
+    }
+
+    @Test
+    void anAnswerThatIsNotAResolutionIsAFailure() {
+        assertThrows(IllegalStateException) { answering { "<html>oops</html>" }.resolutionOf("1") }
+    }
+
+    @Test
+    void withoutADocketUrlNothingCanBeDecided() {
+        IllegalStateException thrown = assertThrows(IllegalStateException) { answering("") { RESOLVED }.resolutionOf("1") }
+        assertTrue(thrown.message.contains("docket.url"), thrown.message)
+    }
+}

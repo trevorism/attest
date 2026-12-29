@@ -26,7 +26,7 @@ class ObservationPublisher {
     private final OracleService oracleService
     private final PlatformPublisher platformPublisher
     private final String contributorId
-    private final SecureRandom random = new SecureRandom()
+    private static final SecureRandom RANDOM = new SecureRandom()
 
     ObservationPublisher(TestSuiteObserver observer, OracleService oracleService, PlatformPublisher platformPublisher,
                          @Value('${cardano.observation.contributor-id:}') String contributorId) {
@@ -136,9 +136,9 @@ class ObservationPublisher {
         return contributorId
     }
 
-    private String freshNonce() {
+    static String freshNonce() {
         byte[] bytes = new byte[NONCE_BYTES]
-        random.nextBytes(bytes)
+        RANDOM.nextBytes(bytes)
         return HexUtil.encodeHexString(bytes)
     }
 }

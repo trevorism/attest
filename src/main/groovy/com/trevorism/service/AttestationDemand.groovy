@@ -42,6 +42,42 @@ class AttestationDemand {
         }
     }
 
+    static String workDeclineReason(OpenBounty bounty, WorkObservation observation, LiveFeed current,
+                                    long nowMillis, BigInteger minLovelace) {
+        String bountyName = "${bounty.feedName} / ${bounty.subjectHex}"
+        if (bounty.expired || nowMillis >= bounty.deadline) {
+            return "${bountyName} expired at ${Instant.ofEpochMilli(bounty.deadline)}, so no attestation can pay it"
+        }
+        if ((bounty.lovelace ?: BigInteger.ZERO) < minLovelace) {
+            return "${bountyName} holds ${bounty.lovelace} lovelace, under the ${minLovelace} this oracle will " +
+                    "spend a transaction fee to settle"
+        }
+        if (bounty.required != WorkObserver.RESOLVED) {
+            return "${bountyName} pays on '${bounty.required}', and a work item is only ever attested " +
+                    "'${WorkObserver.RESOLVED}'"
+        }
+        if (!observation.onDocket) {
+            return "${bountyName} is about work item ${observation.itemId}, which is not on the docket"
+        }
+        if (!observation.resolved) {
+            return "${bountyName} waits on ${observation.ref}, which has not resolved: " +
+                    "${observation.resolution.unresolvedBecause}"
+        }
+        if (observation.resolvedAt < bounty.openedAt) {
+            return "${bountyName} opened at ${Instant.ofEpochMilli(bounty.openedAt)}, after ${observation.ref} " +
+                    "resolved at ${Instant.ofEpochMilli(observation.resolvedAt)}, so it can never pay"
+        }
+        if (current != null && current.observedAt >= observation.resolvedAt) {
+            return "${bountyName} is already attested: the feed carries the resolution of " +
+                    "${Instant.ofEpochMilli(current.observedAt)}"
+        }
+        if (!observation.verdict?.claimed) {
+            return "${bountyName} waits on a payout claim: ${observation.ref} was resolved by " +
+                    "${observation.resolution.contribution.ref}, but ${observation.verdict?.summary}"
+        }
+        return null
+    }
+
     static String declineReason(OpenBounty bounty, SuiteObservation observation, LiveFeed current,
                                 long nowMillis, BigInteger minLovelace, long minIntervalMillis) {
         String bountyName = "${bounty.feedName} / ${bounty.subjectHex}"

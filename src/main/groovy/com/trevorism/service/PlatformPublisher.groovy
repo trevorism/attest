@@ -47,6 +47,16 @@ class PlatformPublisher {
         return signAndSubmit(oracleService.prepareBootstrap(ours).cborHex, ours.network, ours.publisherKeyHash)
     }
 
+    SubmittedTransaction bootstrapWork(WorkAttestation work) {
+        WorkAttestation ours = work.signedAs(ourKeyHash(null), ourAddress(null, work.network))
+        return signAndSubmit(oracleService.prepareWorkBootstrap(ours).cborHex, ours.network, ours.publisherKeyHash)
+    }
+
+    SubmittedTransaction publishWork(WorkAttestation work) {
+        WorkAttestation ours = work.signedAs(ourKeyHash(null), ourAddress(null, work.network))
+        return signAndSubmit(oracleService.prepareWorkPublish(ours).cborHex, ours.network, ours.publisherKeyHash)
+    }
+
     private PublishRequest addressedToUs(PublishRequest request) {
         return new PublishRequest(
                 network: request.network,

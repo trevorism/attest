@@ -41,6 +41,21 @@ class PlatformPublisherTest {
             this.opened = request
             return new UnsignedTransaction(PREPARED_CBOR, request.network, "sign it")
         }
+
+        WorkAttestation workOpened
+        WorkAttestation workPublished
+
+        @Override
+        UnsignedTransaction prepareWorkBootstrap(WorkAttestation work) {
+            this.workOpened = work
+            return new UnsignedTransaction(PREPARED_CBOR, work.network, "sign it")
+        }
+
+        @Override
+        UnsignedTransaction prepareWorkPublish(WorkAttestation work) {
+            this.workPublished = work
+            return new UnsignedTransaction(PREPARED_CBOR, work.network, "sign it")
+        }
     }
 
     static class RecordingSubmitter extends TransactionSubmitter {
@@ -283,5 +298,37 @@ class PlatformPublisherTest {
 
         assertEquals("preprod", publisher.publish(publishRequest()).network)
         assertNotNull(publisher.publish(publishRequest()).transactionId)
+    }
+
+    static WorkAttestation work() {
+        return new WorkAttestation(network: "preprod", payload: payload(),
+                payee: new VerifiedPayee("addr_test1claimant", "https://github.com/trevorism/attest/pull/57#issuecomment-9", 1L),
+                evidence: [claim: "https://github.com/trevorism/attest/pull/57#issuecomment-9"],
+                oracleUtxo: new UtxoReference(txHash: "aa".repeat(32), outputIndex: 0))
+    }
+
+    @Test
+    void aWorkFeedIsOpenedAsThisDeploymentsOwnOracleAndSubmitted() {
+        def (PlatformPublisher publisher, StubOracleService oracleService, RecordingSubmitter submitter) = built()
+
+        SubmittedTransaction submitted = publisher.bootstrapWork(work())
+
+        assertEquals("txid", submitted.transactionId)
+        assertEquals("cbf1187aeed94ffd4e04fd35a89e805047cb9e7e127a6e216eb1910c", oracleService.workOpened.publisherKeyHash)
+        assertEquals("addr_test1platformoracle", oracleService.workOpened.publisherAddress)
+        assertEquals("addr_test1claimant", oracleService.workOpened.payee.address)
+        assertEquals(PREPARED_CBOR, submitter.submitted.preparedCborHex)
+        assertEquals("a100d9010281witness", submitter.submitted.witnessHex)
+    }
+
+    @Test
+    void aWorkUpdateIsSignedAsThisDeploymentsOwnOracleToo() {
+        def (PlatformPublisher publisher, StubOracleService oracleService, RecordingSubmitter submitter) = built()
+
+        publisher.publishWork(work())
+
+        assertEquals("cbf1187aeed94ffd4e04fd35a89e805047cb9e7e127a6e216eb1910c", oracleService.workPublished.publisherKeyHash)
+        assertEquals("aa".repeat(32), oracleService.workPublished.oracleUtxo.txHash)
+        assertEquals(1, oracleService.workPublished.evidence.size())
     }
 }

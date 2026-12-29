@@ -79,7 +79,7 @@ class ObservationControllerTest {
         String refreshedNetwork
 
         StubAttestationRefresher() {
-            super(null, null, null, null, new PublishingPolicy(5_000_000L, 3_600_000L, 3), null, null)
+            super(null, null, null, null, new PublishingPolicy(5_000_000L, 3_600_000L, 3), null, null, null)
         }
 
         @Override

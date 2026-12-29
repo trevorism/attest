@@ -23,12 +23,13 @@ class AttestationRefresher {
     private final PublishingPolicy policy
     private final PayoutSweeper sweeper
     private final PublishConfirmation confirmation
+    private final WorkBounties workBounties
     private final ConcurrentHashMap<String, AtomicBoolean> running = new ConcurrentHashMap<>()
     private final ConcurrentHashMap<String, AtomicBoolean> askedAgain = new ConcurrentHashMap<>()
 
     AttestationRefresher(OracleService oracleService, PlatformPublisher platformPublisher,
                          ObservationPublisher publisher, BountyBoard bountyBoard, PublishingPolicy policy,
-                         PayoutSweeper sweeper, PublishConfirmation confirmation) {
+                         PayoutSweeper sweeper, PublishConfirmation confirmation, WorkBounties workBounties) {
         this.oracleService = oracleService
         this.platformPublisher = platformPublisher
         this.publisher = publisher
@@ -36,6 +37,7 @@ class AttestationRefresher {
         this.policy = policy
         this.sweeper = sweeper
         this.confirmation = confirmation
+        this.workBounties = workBounties
     }
 
     AttestationRefresh refresh(String networkName) {
@@ -117,6 +119,10 @@ class AttestationRefresher {
             return
         }
         LiveFeed current = feeds.find { LiveFeed feed -> feed.feedName == bounty.feedName }
+        if (WorkObserver.isWorkFeed(bounty.feedName)) {
+            serveWork(bounty, current, networkName, now, served, answer)
+            return
+        }
         if (!current) {
             answer.declined.add("${name} names a feed this publisher has not opened".toString())
             return
@@ -128,6 +134,17 @@ class AttestationRefresher {
             return
         }
         publishIfItPays(bounty, current, suiteId, networkName, now, name, served, answer)
+    }
+
+    private void serveWork(OpenBounty bounty, LiveFeed current, String networkName, long now, Set<String> served,
+                           AttestationRefresh answer) {
+        WorkOutcome outcome = workBounties.serve(bounty, current, networkName, now, policy.minBountyLovelace)
+        if (outcome.published) {
+            served.add(bounty.feedName)
+            answer.published.add(outcome.published)
+            return
+        }
+        answer.declined.add(outcome.declined)
     }
 
     private void publishIfItPays(OpenBounty bounty, LiveFeed current, String suiteId, String networkName,
