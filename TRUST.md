@@ -111,7 +111,9 @@ the App Engine metadata server issues to attest's own service account,
 `attest@trevorism-project.iam.gserviceaccount.com`, set in `app.yaml`. That account is the only one
 granted `secretAccessor` on the secret. Every other service in `trevorism-project` runs as the
 project's default App Engine identity, which holds Editor on the project. While attest shared that
-identity, compromising any of those services would have exposed the key.
+identity, compromising any of those services would have exposed the key. PR candidates also run as
+that identity, so `KeyCustody.feature` checks this in both directions: a candidate must be refused
+the key, and the released service must sign as the oracle's pinned key hash.
 
 Keeping it out of the project that runs every public service protects against IAM sprawl — a broad
 role grant, or a project-level `secretAccessor` binding made for convenience, does not hand over
