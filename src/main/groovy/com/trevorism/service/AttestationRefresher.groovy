@@ -77,7 +77,7 @@ class AttestationRefresher {
 
         AttestationRefresh answer = new AttestationRefresh(network: networkName, considered: bounties.size())
         Set<String> served = new HashSet<>()
-        long now = System.currentTimeMillis()
+        long now = clock()
 
         for (OpenBounty bounty : AttestationDemand.mostValuableFirst(bounties)) {
             serve(bounty, feeds, feedPolicyId, networkName, now, served, answer)
@@ -95,7 +95,7 @@ class AttestationRefresher {
             answer.unclaimed.add("An attestation this call published had not reached the chain in time, so the " +
                     "bounties it settles were not claimed; refresh again to claim them")
         }
-        sweeper.sweep(networkName, bounties, current, feedPolicyId, System.currentTimeMillis(),
+        sweeper.sweep(networkName, bounties, current, feedPolicyId, clock(),
                 policy.minBountyLovelace, answer)
     }
 
@@ -165,5 +165,9 @@ class AttestationRefresher {
                     "with, so it cannot refresh its feeds: ${us.problem}")
         }
         return us.keyHash
+    }
+
+    protected long clock() {
+        return System.currentTimeMillis()
     }
 }
