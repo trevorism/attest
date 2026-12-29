@@ -11,12 +11,12 @@ Feature: The deployed service turns a registered test suite into an attestation
 
   Scenario: An unsigned publish names the wallet it was not given
     Given the attest application is alive
-    When I ask the service who it publishes as
-    And I build an unsigned publish for the acceptance suite naming that publisher but no wallet
+    And a publisher with the platform oracle's public key hash and address
+    When I build an unsigned publish for the acceptance suite naming that publisher but no wallet
     Then the request is refused for want of a publisher address
 
   Scenario: An unsigned publish reaches the builder with a wallet to spend from
     Given the attest application is alive
-    When I ask the service who it publishes as
-    And I build an unsigned publish for the acceptance suite paid for by that publisher
+    And a publisher with the platform oracle's public key hash and address
+    When I build an unsigned publish for the acceptance suite paid for by that publisher
     Then the builder is never left without an address to spend from
