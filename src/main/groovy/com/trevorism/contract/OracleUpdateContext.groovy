@@ -10,6 +10,7 @@ class OracleUpdateContext {
     String publisherAddress
     List<Utxo> fundingUtxos
     AttestationPayload payload
+    Map<String, String> evidence = [:]
     long validFromSlot
     long validToSlot
 }

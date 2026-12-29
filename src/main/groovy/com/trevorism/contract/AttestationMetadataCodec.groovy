@@ -11,13 +11,44 @@ class AttestationMetadataCodec {
 
     static final long LABEL = 20261226L
     static final String PAYLOAD_KEY = "p"
+    static final String EVIDENCE_KEY = "evidence"
     static final int MAX_CHUNK_BYTES = 64
 
-    static Metadata forPayload(AttestationPayload payload) {
+    static Metadata forPayload(AttestationPayload payload, Map<String, String> evidence = [:]) {
         MetadataList chunks = MetadataBuilder.createList()
         chunksOf(AttestationPayloadCodec.serialize(payload)).each { byte[] chunk -> chunks.add(chunk) }
         MetadataMap entry = MetadataBuilder.createMap().put(PAYLOAD_KEY, chunks)
+        if (evidence) {
+            MetadataMap links = MetadataBuilder.createMap()
+            evidence.each { String name, String link ->
+                MetadataList pieces = MetadataBuilder.createList()
+                textChunksOf(link).each { String piece -> pieces.add(piece) }
+                links.put(name, pieces)
+            }
+            entry.put(EVIDENCE_KEY, links)
+        }
         return MetadataBuilder.createMetadata().put(LABEL, entry)
+    }
+
+    static List<String> textChunksOf(String text) {
+        List<String> chunks = []
+        StringBuilder current = new StringBuilder()
+        int currentBytes = 0
+        for (int codePoint : (text ?: "").codePoints().toArray()) {
+            String character = new String(Character.toChars(codePoint))
+            int size = character.getBytes("UTF-8").length
+            if (currentBytes + size > MAX_CHUNK_BYTES) {
+                chunks << current.toString()
+                current = new StringBuilder()
+                currentBytes = 0
+            }
+            current.append(character)
+            currentBytes += size
+        }
+        if (current.length() > 0) {
+            chunks << current.toString()
+        }
+        return chunks
     }
 
     static List<byte[]> chunksOf(byte[] serialized) {

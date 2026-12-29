@@ -60,7 +60,7 @@ class TestRunTriggerTest {
         List<String> refreshed = []
 
         CountingRefresher() {
-            super(null, null, null, null, null, null, null)
+            super(null, null, null, null, null, null, null, null)
         }
 
         @Override

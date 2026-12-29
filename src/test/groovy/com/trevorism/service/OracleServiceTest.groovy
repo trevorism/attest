@@ -547,4 +547,87 @@ class OracleServiceTest {
         assertTrue(OracleService.SIGN_AND_SUBMIT.contains("/api/oracle/submit"))
         assertTrue(OracleService.SIGN_AND_SUBMIT.contains("/api/oracle/publisher"))
     }
+
+    static final String CLAIMANT =
+            "addr_test1qr9lzxr6amv5ll2wqn7nt2y7spgy0ju70cf85m3pd6cezrrg40525m97e4934s7jhlssyz54pdpcsarxt0cy3t66h67s3xy4cv"
+    static final long THIRTY_DAYS = 30L * 86_400_000L
+
+    static WorkAttestation work(Map overrides = [:]) {
+        WorkAttestation answer = new WorkAttestation(network: "preprod", publisherAddress: PUBLISHER_ADDRESS,
+                payload: payload(NOW - THIRTY_DAYS),
+                payee: new VerifiedPayee(CLAIMANT, "https://github.com/trevorism/attest/pull/57#issuecomment-9", NOW),
+                evidence: [contribution: "https://github.com/trevorism/attest/pull/57",
+                           claim       : "https://github.com/trevorism/attest/pull/57#issuecomment-9"],
+                oracleUtxo: reference("aa".repeat(32)))
+        overrides.each { Object field, Object value -> answer[(String) field] = value }
+        return answer
+    }
+
+    static TestService fundedService() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): oracleUtxo()])
+        resolver.selectable = [fundingUtxo()]
+        return new TestService(resolver)
+    }
+
+    @Test
+    void aWorkFeedOpensPayingTheClaimantWithoutConsultingTheContributorRegistry() {
+        TestService service = fundedService()
+
+        UnsignedTransaction unsigned = service.prepareWorkBootstrap(work())
+
+        assertEquals("bootstrapcbor", unsigned.cborHex)
+        assertEquals(CLAIMANT, service.builder.bootstrap.payload.payeeAddress)
+        assertTrue(service.registry.askedFor.isEmpty())
+        assertEquals("https://github.com/trevorism/attest/pull/57#issuecomment-9", service.builder.bootstrap.evidence.claim)
+        assertEquals(1, service.builder.bootstrap.fundingUtxos.size())
+    }
+
+    @Test
+    void workHasNoObservationAgeLimitThoughASuiteObservationThatOldIsRefused() {
+        TestService service = fundedService()
+
+        service.prepareWorkBootstrap(work())
+        assertEquals(NOW - THIRTY_DAYS, service.builder.bootstrap.payload.observedAt)
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareBootstrap(new BootstrapRequest(network: "preprod", publisherAddress: PUBLISHER_ADDRESS,
+                    contributorId: CONTRIBUTOR, fundingUtxos: [reference("aa".repeat(32))], payload: payload(NOW - THIRTY_DAYS)))
+        }
+    }
+
+    @Test
+    void aWorkUpdateSpendsTheFeedWithAWindowReachingBackToTheResolution() {
+        TestService service = fundedService()
+
+        UnsignedTransaction unsigned = service.prepareWorkPublish(work())
+
+        assertEquals("updatecbor", unsigned.cborHex)
+        assertEquals(CLAIMANT, service.builder.update.payload.payeeAddress)
+        assertEquals("aa".repeat(32), service.builder.update.oracleUtxo.txHash)
+        assertEquals(ValidityWindow.around(Networks.preprod(), NOW, NOW - THIRTY_DAYS,
+                OracleService.NO_OBSERVATION_AGE_LIMIT).fromSlot, service.builder.update.validFromSlot)
+        assertTrue(service.builder.update.validFromSlot < service.builder.update.validToSlot)
+        assertEquals("https://github.com/trevorism/attest/pull/57", service.builder.update.evidence.contribution)
+    }
+
+    @Test
+    void aWorkResolutionFromTheFutureIsStillRefused() {
+        assertThrows(IllegalArgumentException) { fundedService().prepareWorkBootstrap(work(payload: payload(NOW + 3_600_000L))) }
+    }
+
+    @Test
+    void aWorkAttestationWithoutAVerifiedPayeeIsRefused() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            fundedService().prepareWorkBootstrap(work(payee: null))
+        }
+        assertTrue(thrown.message.contains("payout claim"), thrown.message)
+    }
+
+    @Test
+    void aClaimantOnAnotherNetworkCannotBePaid() {
+        VerifiedPayee mainnet = new VerifiedPayee("addr1q9lzxr6amv5ll2wqn7nt2y7spgy0ju70cf85m3pd6cezrrg40525m97e4934s7jhlssyz54pdpcsarxt0cy3t66h67s3qkm3g6",
+                "https://github.com/trevorism/attest/pull/57#issuecomment-9", NOW)
+
+        assertThrows(IllegalArgumentException) { fundedService().prepareWorkBootstrap(work(payee: mainnet)) }
+    }
 }

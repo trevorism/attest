@@ -19,7 +19,6 @@ class TestSuiteObserver {
     static final String FAIL = "fail"
     static final String FEED_PREFIX = "testsuite"
 
-    private static final int MAX_CAUSE_DEPTH = 10
     private static final Pattern SURVIVES_A_URL_PATH = ~/[A-Za-z0-9._-]+/
 
     private final SecureHttpClient httpClient
@@ -103,7 +102,7 @@ class TestSuiteObserver {
     }
 
     private RuntimeException refusalFor(Exception e, String suiteId) {
-        HttpResponseBodyException refused = responseExceptionIn(e)
+        HttpResponseBodyException refused = HttpRefusal.foundIn(e)
         if (!refused) {
             return new IllegalStateException("Could not reach the testing service to observe ${suiteId}: ${e.message}", e)
         }
@@ -119,17 +118,6 @@ class TestSuiteObserver {
                     "observed right now")
         }
         return new IllegalArgumentException("The testing service refused to report on ${suiteId}")
-    }
-
-    private static HttpResponseBodyException responseExceptionIn(Throwable thrown) {
-        Throwable candidate = thrown
-        for (int depth = 0; candidate && depth < MAX_CAUSE_DEPTH; depth++) {
-            if (candidate instanceof HttpResponseBodyException) {
-                return (HttpResponseBodyException) candidate
-            }
-            candidate = candidate.cause === candidate ? null : candidate.cause
-        }
-        return null
     }
 
     private Map parse(String body, String suiteId) {

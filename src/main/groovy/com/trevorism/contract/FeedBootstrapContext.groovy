@@ -9,5 +9,6 @@ class FeedBootstrapContext {
     String publisherAddress
     List<Utxo> fundingUtxos
     AttestationPayload payload
+    Map<String, String> evidence = [:]
     BigInteger oracleLovelace
 }

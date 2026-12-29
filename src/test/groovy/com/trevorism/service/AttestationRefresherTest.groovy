@@ -153,12 +153,27 @@ class AttestationRefresherTest {
         }
     }
 
+    static class StubWorkBounties extends WorkBounties {
+        WorkOutcome outcome = WorkOutcome.declinedBecause("work item declined")
+        List<List> served = []
+
+        StubWorkBounties() {
+            super(null, null)
+        }
+
+        @Override
+        WorkOutcome serve(OpenBounty bounty, LiveFeed current, String networkName, long nowMillis, BigInteger minLovelace) {
+            served << [bounty.feedName, current, networkName, nowMillis, minLovelace]
+            return outcome
+        }
+    }
+
     static class PinnedRefresher extends AttestationRefresher {
 
         PinnedRefresher(OracleService oracleService, PlatformPublisher platformPublisher, ObservationPublisher publisher,
                         BountyBoard bountyBoard, PublishingPolicy policy, PayoutSweeper sweeper,
-                        PublishConfirmation confirmation) {
-            super(oracleService, platformPublisher, publisher, bountyBoard, policy, sweeper, confirmation)
+                        PublishConfirmation confirmation, WorkBounties workBounties = new StubWorkBounties()) {
+            super(oracleService, platformPublisher, publisher, bountyBoard, policy, sweeper, confirmation, workBounties)
         }
 
         @Override
@@ -183,8 +198,12 @@ class AttestationRefresherTest {
         PublishingPolicy policy = new PublishingPolicy(MIN_LOVELACE, MIN_INTERVAL, cap)
         RecordingSweeper sweeper = new RecordingSweeper(options.sweeps as boolean)
         ScriptedConfirmation confirmation = new ScriptedConfirmation((List<LiveFeed>) options.confirmedFeeds)
-        return [new PinnedRefresher(oracleService, platform, publisher, board, policy, sweeper, confirmation),
-                publisher, sweeper, confirmation]
+        StubWorkBounties work = new StubWorkBounties()
+        if (options.workOutcome) {
+            work.outcome = (WorkOutcome) options.workOutcome
+        }
+        return [new PinnedRefresher(oracleService, platform, publisher, board, policy, sweeper, confirmation, work),
+                publisher, sweeper, confirmation, work]
     }
 
     @Test
@@ -433,5 +452,77 @@ class AttestationRefresherTest {
         LiveFeed feed = onChain()
         feed.feedName = "${FEED_ID}:other"
         return feed
+    }
+
+    static final String WORK_FEED = "work:917267905328938830"
+
+    static OpenBounty workBounty(Map overrides = [:]) {
+        return bounty([feedName: WORK_FEED, subjectHex: WorkObserver.subjectHexOf("917267905328938830"),
+                       required: "resolved"] + overrides)
+    }
+
+    @Test
+    void aWorkBountyGoesToWorkBountiesEvenBeforeItsFeedExists() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work) = built(bounties: [workBounty()],
+                workOutcome: WorkOutcome.publishedBy(new SubmittedTransaction("work-tx", "preprod", true, null)))
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(["work-tx"], answer.published*.transactionId)
+        assertEquals(1, work.served.size())
+        assertEquals(WORK_FEED, work.served[0][0])
+        assertEquals(null, work.served[0][1])
+        assertEquals(AttestationDemandTest.NOW, work.served[0][3])
+        assertTrue(publisher.publishedSuites.isEmpty())
+    }
+
+    @Test
+    void aWorkBountyIsHandedTheFeedThatAlreadyCarriesItsItem() {
+        LiveFeed existing = new LiveFeed(feedName: WORK_FEED, feedPolicyId: OUR_POLICY,
+                utxo: new UtxoReference(txHash: "ff".repeat(32), outputIndex: 0), sequence: 1L, observedAt: 1L)
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work) = built(bounties: [workBounty()],
+                feeds: [onChain(), existing])
+
+        refresher.refresh("preprod")
+
+        assertEquals(existing, work.served[0][1])
+    }
+
+    @Test
+    void aDeclinedWorkBountyIsReportedWithWorkBountiesReason() {
+        def (AttestationRefresher refresher) = built(bounties: [workBounty()],
+                workOutcome: WorkOutcome.declinedBecause("work:917267905328938830 waits on a payout claim"))
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(answer.published.isEmpty())
+        assertEquals(["work:917267905328938830 waits on a payout claim"], answer.declined)
+    }
+
+    @Test
+    void twoBountiesOnOneWorkItemPublishItOnlyOnce() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work) = built(
+                bounties: [workBounty(lovelace: 9_000_000G), workBounty(lovelace: 8_000_000G)],
+                workOutcome: WorkOutcome.publishedBy(new SubmittedTransaction("work-tx", "preprod", true, null)))
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(1, work.served.size())
+        assertEquals(1, answer.published.size())
+        assertTrue(answer.declined[0].contains("shares a feed"), answer.declined.toString())
+    }
+
+    @Test
+    void aWorkBountyOnSomeoneElsesFeedsNeverReachesWorkBounties() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher, RecordingSweeper sweeper,
+             ScriptedConfirmation confirmation, StubWorkBounties work) = built(
+                bounties: [workBounty(feedPolicyId: SOMEONE_ELSES_POLICY)])
+
+        refresher.refresh("preprod")
+
+        assertTrue(work.served.isEmpty())
     }
 }
