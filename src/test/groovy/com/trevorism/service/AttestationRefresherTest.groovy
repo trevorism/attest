@@ -153,6 +153,20 @@ class AttestationRefresherTest {
         }
     }
 
+    static class PinnedRefresher extends AttestationRefresher {
+
+        PinnedRefresher(OracleService oracleService, PlatformPublisher platformPublisher, ObservationPublisher publisher,
+                        BountyBoard bountyBoard, PublishingPolicy policy, PayoutSweeper sweeper,
+                        PublishConfirmation confirmation) {
+            super(oracleService, platformPublisher, publisher, bountyBoard, policy, sweeper, confirmation)
+        }
+
+        @Override
+        protected long clock() {
+            return AttestationDemandTest.NOW
+        }
+    }
+
     static List built(Map options = [:]) {
         StubOracleService oracleService = new StubOracleService(
                 options.containsKey("feeds") ? (List<LiveFeed>) options.feeds : [onChain()])
@@ -169,7 +183,7 @@ class AttestationRefresherTest {
         PublishingPolicy policy = new PublishingPolicy(MIN_LOVELACE, MIN_INTERVAL, cap)
         RecordingSweeper sweeper = new RecordingSweeper(options.sweeps as boolean)
         ScriptedConfirmation confirmation = new ScriptedConfirmation((List<LiveFeed>) options.confirmedFeeds)
-        return [new AttestationRefresher(oracleService, platform, publisher, board, policy, sweeper, confirmation),
+        return [new PinnedRefresher(oracleService, platform, publisher, board, policy, sweeper, confirmation),
                 publisher, sweeper, confirmation]
     }
 
@@ -362,7 +376,7 @@ class AttestationRefresherTest {
     }
 
     static AttestationRefresher heldRefresher(HeldOracle oracle) {
-        return new AttestationRefresher(oracle, new StubPlatformPublisher(), new StubObservationPublisher(),
+        return new PinnedRefresher(oracle, new StubPlatformPublisher(), new StubObservationPublisher(),
                 new StubBountyBoard([]), new PublishingPolicy(MIN_LOVELACE, MIN_INTERVAL, 3),
                 new RecordingSweeper(false), new ScriptedConfirmation(null))
     }

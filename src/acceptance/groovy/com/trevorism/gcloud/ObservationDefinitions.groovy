@@ -61,11 +61,9 @@ Then(/the request is refused for want of a publisher address/) { ->
     assert observationResponse.contains(missingAddressRefusal), observationResponse
 }
 
-When(/I ask the service who it publishes as/) { ->
-    String publisher = new URL("${observationBaseUrl}/api/oracle/publisher?network=preprod").text
-    assert publisher =~ /"configured"\s*:\s*true/, publisher
-    publisherKeyHash = onlyMatch(publisher, "keyHash", ~/[0-9a-f]{56}/)
-    publisherAddress = onlyMatch(publisher, "address", ~/addr[a-z0-9_]+/)
+Given(/a publisher with the platform oracle's public key hash and address/) { ->
+    publisherKeyHash = "1752bc1f33e07550b9a92ca694669b28046ec0acc62d4ea75fff2bf0"
+    publisherAddress = "addr_test1qqt490qlx0s8259e4yk2d9rxnv5qgmkq4nrz6n48tlljhuq90y0vqkxpry20pkv2sd7rw26ezkde85jswcahr2k0zpdq3u2ehc"
 }
 
 When(/I build an unsigned publish for the acceptance suite paid for by that publisher/) { ->

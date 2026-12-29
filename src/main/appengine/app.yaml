@@ -1,5 +1,6 @@
 runtime: java25
 service: attest
+service_account: attest@trevorism-project.iam.gserviceaccount.com
 entrypoint: java -XX:TieredStopAtLevel=1 -XX:AOTCache=app.aot -jar attest-all.jar
 handlers:
   - url: /.*
