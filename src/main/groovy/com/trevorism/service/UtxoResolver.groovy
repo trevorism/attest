@@ -4,11 +4,9 @@ import com.bloxbean.cardano.client.api.model.Amount
 import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.backend.api.BackendService
-import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.common.model.Network
 import com.trevorism.contract.CardanoNetwork
 import com.trevorism.model.UtxoReference
-import groovy.transform.Memoized
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 
@@ -93,8 +91,7 @@ class UtxoResolver {
         return lovelace ? lovelace.quantity : BigInteger.ZERO
     }
 
-    @Memoized
     protected BackendService backendService(Network network) {
-        return new KoiosBackendService(CardanoNetwork.koiosUrl(network))
+        return CardanoNetwork.koios(network)
     }
 }
