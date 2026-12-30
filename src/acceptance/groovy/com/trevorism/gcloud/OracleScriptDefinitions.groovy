@@ -21,9 +21,17 @@ Then(/the oracle address is tagged for a test network/) { ->
     assert scriptResponse.contains('"oracleAddress":"addr_test1')
 }
 
-Then(/the oracle address is tagged for mainnet/) { ->
-    assert scriptStatus == 200
-    assert scriptResponse =~ /"oracleAddress":"addr1[a-z0-9]+"/
+When(/I ask which publisher this oracle signs as on {string}/) { String network ->
+    HttpURLConnection connection =
+            new URL("${scriptBaseUrl}/api/oracle/publisher?network=${network}").openConnection()
+    connection.requestMethod = "GET"
+    scriptStatus = connection.responseCode
+    scriptResponse = scriptStatus < 400 ? connection.inputStream.text : connection.errorStream?.text
+}
+
+Then(/the request is refused because mainnet is not enabled yet/) { ->
+    assert scriptStatus == 400, "${scriptStatus}: ${scriptResponse}"
+    assert scriptResponse?.contains("mainnet is not enabled here yet"), scriptResponse
 }
 
 Then(/the feed policy id is {string}/) { String expected ->

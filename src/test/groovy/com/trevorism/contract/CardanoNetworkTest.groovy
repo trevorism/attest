@@ -1,0 +1,44 @@
+package com.trevorism.contract
+
+import com.bloxbean.cardano.client.common.model.Networks
+import org.junit.jupiter.api.Test
+
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
+class CardanoNetworkTest {
+
+    @Test
+    void theTestNetworksResolve() {
+        assertEquals(Networks.preprod().protocolMagic, CardanoNetwork.resolve("preprod").protocolMagic)
+        assertEquals(Networks.preview().protocolMagic, CardanoNetwork.resolve("PREVIEW").protocolMagic)
+    }
+
+    @Test
+    void mainnetIsRefusedUntilItIsEnabled() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) { CardanoNetwork.resolve("Mainnet") }
+
+        assertTrue(thrown.message.contains("mainnet is not enabled here yet"), thrown.message)
+    }
+
+    @Test
+    void anUnknownNetworkIsRefusedAsUnknown() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) { CardanoNetwork.resolve("testnet") }
+
+        assertTrue(thrown.message.contains("Unknown Cardano network"), thrown.message)
+    }
+
+    @Test
+    void aMissingNetworkIsRefusedAsUnknown() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) { CardanoNetwork.resolve(null) }
+
+        assertTrue(thrown.message.contains("Unknown Cardano network"), thrown.message)
+    }
+
+    @Test
+    void theHelpersStillDescribeMainnetForTheDayItIsEnabled() {
+        assertTrue(CardanoNetwork.isMainnet(Networks.mainnet()))
+        assertTrue(CardanoNetwork.koiosUrl(Networks.mainnet()).contains("api.koios.rest"))
+    }
+}
