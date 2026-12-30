@@ -45,6 +45,7 @@ class WorkBountiesTest {
         WorkAttestation bootstrapped
         WorkAttestation published
         RuntimeException failure
+        String refusal
 
         RecordingPlatform() {
             super(null, null, null)
@@ -56,7 +57,7 @@ class WorkBountiesTest {
                 throw failure
             }
             bootstrapped = work
-            return new SubmittedTransaction("bootstrap-tx", work.network, true, null)
+            return new SubmittedTransaction("bootstrap-tx", work.network, !refusal, refusal)
         }
 
         @Override
@@ -165,5 +166,15 @@ class WorkBountiesTest {
         WorkOutcome outcome = serving()
 
         assertTrue(outcome.declined.contains("publishing failed: the publisher cannot cover the fee"), outcome.declined)
+    }
+
+    @Test
+    void aPublishTheNetworkRefusedIsDeclinedWithTheNodesReasonRatherThanCountedAsPublished() {
+        platform.refusal = "BadInputsUTxO"
+
+        WorkOutcome outcome = serving()
+
+        assertNull(outcome.published)
+        assertTrue(outcome.declined.contains("the network refused the attestation: BadInputsUTxO"), outcome.declined)
     }
 }

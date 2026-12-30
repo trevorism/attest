@@ -3,6 +3,7 @@ package com.trevorism.service
 import com.trevorism.contract.AttestationPayload
 import com.trevorism.model.LiveFeed
 import com.trevorism.model.OpenBounty
+import com.trevorism.model.SubmittedTransaction
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 
@@ -34,12 +35,18 @@ class WorkBounties {
         if (reason) {
             return WorkOutcome.declinedBecause(reason)
         }
+        SubmittedTransaction submitted
         try {
             WorkAttestation work = attestationOf(observation, current, networkName)
-            return WorkOutcome.publishedBy(current ? platformPublisher.publishWork(work) : platformPublisher.bootstrapWork(work))
+            submitted = current ? platformPublisher.publishWork(work) : platformPublisher.bootstrapWork(work)
         } catch (Exception e) {
             return WorkOutcome.declinedBecause("${name} would have been paid, but publishing failed: ${e.message}")
         }
+        if (!submitted.accepted) {
+            return WorkOutcome.declinedBecause("${name} would have been paid, but the network refused the attestation: " +
+                    "${submitted.message}")
+        }
+        return WorkOutcome.publishedBy(submitted)
     }
 
     static WorkAttestation attestationOf(WorkObservation observation, LiveFeed current, String networkName) {

@@ -50,7 +50,7 @@ class ObservationController {
     @Tag(name = "Observation Operations")
     @Operation(summary = "Build an unsigned transaction opening the feed a test suite belongs on **Secure")
     @Secure(value = Roles.USER, permissions = Permissions.EXECUTE)
-    @Post(value = "/suite/{suiteId}/open/transaction", produces = MediaType.APPLICATION_JSON)
+    @Post(value = "/suite/{suiteId}/open/transaction", consumes = MediaType.ALL, produces = MediaType.APPLICATION_JSON)
     UnsignedTransaction prepareOpening(String suiteId, @QueryValue(defaultValue = "preprod") String network,
                                        @QueryValue @Nullable String publisherKeyHash,
                                        @QueryValue @Nullable String publisherAddress,
@@ -61,7 +61,7 @@ class ObservationController {
     @Tag(name = "Observation Operations")
     @Operation(summary = "Open the feed a test suite belongs on as the platform's own oracle **Secure")
     @Secure(value = Roles.SYSTEM, permissions = Permissions.CREATE)
-    @Post(value = "/suite/{suiteId}/open", produces = MediaType.APPLICATION_JSON)
+    @Post(value = "/suite/{suiteId}/open", consumes = MediaType.ALL, produces = MediaType.APPLICATION_JSON)
     SubmittedTransaction open(String suiteId, @QueryValue(defaultValue = "preprod") String network,
                               @QueryValue @Nullable BigInteger oracleLovelace) {
         return observations.open(suiteId, network, oracleLovelace)
@@ -70,7 +70,7 @@ class ObservationController {
     @Tag(name = "Observation Operations")
     @Operation(summary = "Build an unsigned transaction publishing what a test suite last did **Secure")
     @Secure(value = Roles.USER, permissions = Permissions.EXECUTE)
-    @Post(value = "/suite/{suiteId}/publish/transaction", produces = MediaType.APPLICATION_JSON)
+    @Post(value = "/suite/{suiteId}/publish/transaction", consumes = MediaType.ALL, produces = MediaType.APPLICATION_JSON)
     UnsignedTransaction prepare(String suiteId, @QueryValue(defaultValue = "preprod") String network,
                                 @QueryValue @Nullable String publisherKeyHash,
                                 @QueryValue @Nullable String publisherAddress) {
@@ -80,7 +80,7 @@ class ObservationController {
     @Tag(name = "Observation Operations")
     @Operation(summary = "Publish what a test suite last did as the platform's own oracle **Secure")
     @Secure(value = Roles.SYSTEM, permissions = Permissions.EXECUTE)
-    @Post(value = "/suite/{suiteId}/publish", produces = MediaType.APPLICATION_JSON)
+    @Post(value = "/suite/{suiteId}/publish", consumes = MediaType.ALL, produces = MediaType.APPLICATION_JSON)
     SubmittedTransaction publish(String suiteId, @QueryValue(defaultValue = "preprod") String network) {
         return observations.publish(suiteId, network)
     }
@@ -88,7 +88,7 @@ class ObservationController {
     @Tag(name = "Observation Operations")
     @Operation(summary = "Publish wherever an open bounty would settle against a fresher attestation. Open on "
             + "purpose: the locked bounty is the authorisation, so the worst this can be made to do is pay someone")
-    @Post(value = "/refresh", produces = MediaType.APPLICATION_JSON)
+    @Post(value = "/refresh", consumes = MediaType.ALL, produces = MediaType.APPLICATION_JSON)
     AttestationRefresh refresh(@QueryValue(defaultValue = "preprod") String network) {
         return refresher.refresh(network)
     }
@@ -105,7 +105,7 @@ class ObservationController {
     @Tag(name = "Observation Operations")
     @Operation(summary = "Check one work item now: publish and claim wherever an open bounty on its feed would settle. "
             + "Open on purpose, like refresh; a solver presses it after posting a payout claim")
-    @Post(value = "/work/{itemId}/check", produces = MediaType.APPLICATION_JSON)
+    @Post(value = "/work/{itemId}/check", consumes = MediaType.ALL, produces = MediaType.APPLICATION_JSON)
     AttestationRefresh checkWork(String itemId, @QueryValue(defaultValue = "preprod") String network) {
         return work.check(network, itemId)
     }
