@@ -12,3 +12,7 @@ Feature: work items reach the oracle
   Scenario: checking something that is not a work item is refused
     When someone checks the work item "not-an-id"
     Then the check is refused as a bad request
+
+  Scenario: a check is read whatever content type a browser labels its empty body with
+    When a browser checks the work item "not-an-id", labelling its empty body as a form
+    Then the check was read, and refused only because "not-an-id" is not an item id

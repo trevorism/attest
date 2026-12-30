@@ -87,6 +87,7 @@ class AttestationRefresherTest {
         SuiteObservation answer
         RuntimeException observeFailure
         RuntimeException publishFailure
+        String refusal
         List<String> publishedSuites = []
 
         StubObservationPublisher(SuiteObservation answer = observation()) {
@@ -108,7 +109,7 @@ class AttestationRefresherTest {
                 throw publishFailure
             }
             publishedSuites.add(suiteId)
-            return new SubmittedTransaction("tx-${publishedSuites.size()}", networkName, true, null)
+            return new SubmittedTransaction("tx-${publishedSuites.size()}", networkName, !refusal, refusal)
         }
     }
 
@@ -204,6 +205,7 @@ class AttestationRefresherTest {
                 options.containsKey("observation") ? (SuiteObservation) options.observation : observation())
         publisher.observeFailure = (RuntimeException) options.observeFailure
         publisher.publishFailure = (RuntimeException) options.publishFailure
+        publisher.refusal = (String) options.refusal
         StubBountyBoard board = new StubBountyBoard(
                 options.containsKey("bounties") ? (List<OpenBounty>) options.bounties : [bounty()])
         int cap = options.containsKey("cap") ? (int) options.cap : 3
@@ -369,6 +371,29 @@ class AttestationRefresherTest {
 
         assertTrue(answer.published.isEmpty())
         assertTrue(answer.declined.first().contains("publishing failed"), answer.declined.toString())
+    }
+
+    @Test
+    void aPublishTheNetworkRefusedIsReportedWithTheNodesReasonRatherThanAsPublished() {
+        def (AttestationRefresher refresher) = built(refusal: "BadInputsUTxO")
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertTrue(answer.published.isEmpty())
+        assertTrue(answer.declined.first().contains("the network refused the attestation: BadInputsUTxO"),
+                answer.declined.toString())
+    }
+
+    @Test
+    void aRefusedPublishLeavesTheFeedUnservedSoAnotherBountyOnItStillGetsItsTurn() {
+        def (AttestationRefresher refresher, StubObservationPublisher publisher) =
+        built(refusal: "BadInputsUTxO", bounties: [bounty(lovelace: BigInteger.valueOf(9_000_000L)), bounty()])
+
+        AttestationRefresh answer = refresher.refresh("preprod")
+
+        assertEquals(2, publisher.publishedSuites.size())
+        assertTrue(answer.declined.every { String reason -> reason.contains("refused the attestation") },
+                answer.declined.toString())
     }
 
     @Test

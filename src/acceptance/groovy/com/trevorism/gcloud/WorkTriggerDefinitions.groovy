@@ -8,11 +8,11 @@ String workBaseUrl = System.getenv("ACCEPTANCE_BASE_URL") ?: "https://attest.pro
 def workStatus
 def workResponse
 
-def postToAttest = { String path, String json ->
+def postToAttest = { String path, String json, String contentType = "application/json" ->
     byte[] body = (json ?: "").getBytes("UTF-8")
     HttpURLConnection connection = new URL("${workBaseUrl}${path}").openConnection() as HttpURLConnection
     connection.requestMethod = "POST"
-    connection.setRequestProperty("Content-Type", "application/json")
+    connection.setRequestProperty("Content-Type", contentType)
     connection.doOutput = true
     connection.setFixedLengthStreamingMode(body.length)
     connection.outputStream.withStream { it.write(body) }
@@ -37,4 +37,13 @@ When(/someone checks the work item {string}/) { String itemId ->
 
 Then(/the check is refused as a bad request/) { ->
     assert workStatus == 400, "${workStatus}: ${workResponse}"
+}
+
+When(/a browser checks the work item {string}, labelling its empty body as a form/) { String itemId ->
+    postToAttest("/api/observation/work/${itemId}/check?network=preprod", "", "application/x-www-form-urlencoded")
+}
+
+Then(/the check was read, and refused only because {string} is not an item id/) { String itemId ->
+    assert workStatus == 400, "${workStatus}: ${workResponse}"
+    assert workResponse.contains("'${itemId}' is not a docket item id"), workResponse
 }

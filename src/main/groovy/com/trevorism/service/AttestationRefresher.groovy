@@ -197,13 +197,20 @@ class AttestationRefresher {
             answer.declined.add(reason)
             return
         }
+        SubmittedTransaction submitted
         try {
-            SubmittedTransaction submitted = publisher.publish(suiteId, networkName)
-            served.add(bounty.feedName)
-            answer.published.add(submitted)
+            submitted = publisher.publish(suiteId, networkName)
         } catch (Exception e) {
             answer.declined.add("${name} would have been paid, but publishing failed: ${e.message}".toString())
+            return
         }
+        if (!submitted.accepted) {
+            answer.declined.add(("${name} would have been paid, but the network refused the attestation: " +
+                    "${submitted.message}").toString())
+            return
+        }
+        served.add(bounty.feedName)
+        answer.published.add(submitted)
     }
 
     private String ourKeyHash(String networkName) {
