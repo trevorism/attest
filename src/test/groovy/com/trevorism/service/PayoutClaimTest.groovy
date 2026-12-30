@@ -8,67 +8,62 @@ import static org.junit.jupiter.api.Assertions.assertTrue
 
 class PayoutClaimTest {
 
-    static final String CLAIM = """trevorism-bounty-claim/v1
-contribution: github:trevorism/attest/pull/57
-network: preprod
-address: addr_test1qr9lzxr6amv5ll2wqn7nt2y7spgy0ju70cf85m3pd6cezrrg40525m97e4934s7jhlssyz54pdpcsarxt0cy3t66h67s3xy4cv
-signature: 845846a201276761646472657373
-key: a4010103272006215820"""
+    static final String PAYEE = "addr_test1qqt490qlx0s8259e4yk2d9rxnv5qgmkq4nrz6n48tlljhuq90y0vqkxpry20pkv2sd7rw26ezkde85jswcahr2k0zpdq3u2ehc"
+    static final String OTHER = "addr_test1wq3y6ezg0gw5pfwpklx259xrgh35cjfy8r3lutuftyavurs2a0ygf"
 
     @Test
-    void theSignedMessageNamesVersionNetworkAndContribution() {
-        assertEquals("trevorism-bounty-claim/v1 preprod github:trevorism/attest/pull/57",
-                PayoutClaim.messageFor("preprod", "github:trevorism/attest/pull/57"))
+    void aPayoutLineNamesTheAddressToPay() {
+        assertEquals(PAYEE, PayoutClaim.parse("payout: " + PAYEE).address)
     }
 
     @Test
-    void everyFieldIsReadFromTheCommentedLayout() {
-        PayoutClaim claim = PayoutClaim.parse(CLAIM)
-
-        assertEquals("github:trevorism/attest/pull/57", claim.contribution)
-        assertEquals("preprod", claim.network)
-        assertTrue(claim.address.startsWith("addr_test1qr9lz"))
-        assertEquals("845846a201276761646472657373", claim.signature)
-        assertEquals("a4010103272006215820", claim.key)
+    void theLineCanSitAnywhereInADescription() {
+        assertEquals(PAYEE, PayoutClaim.parse("Closes #42\r\n\r\nFixes the flaky deploy.\r\npayout: " + PAYEE + "\r\nThanks!").address)
     }
 
     @Test
-    void aPreambleACodeFenceAndIndentationAreTolerated() {
-        String pasted = "Here is my claim for this one:\n\n```text\n" + CLAIM.readLines().collect { "  ${it}  " }.join("\n") +
-                "\n```\nThanks!"
-
-        assertEquals("preprod", PayoutClaim.parse(pasted).network)
-    }
-
-    @Test
-    void theClaimEndsAtTheFirstLineThatIsNotAField() {
-        PayoutClaim claim = PayoutClaim.parse(CLAIM + "\nThanks for merging!\nnetwork: mainnet")
-
-        assertEquals("preprod", claim.network)
-    }
-
-    @Test
-    void missingFieldsAreNamed() {
-        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
-            PayoutClaim.parse("trevorism-bounty-claim/v1\ncontribution: github:trevorism/attest/pull/57\nnetwork: preprod")
+    void theLineMayBeWordedAndFormattedTheWayPeopleWriteIt() {
+        ["Payout: " + PAYEE,
+         "PAYOUT " + PAYEE,
+         "Bounty payout: `" + PAYEE + "`",
+         "**Payout address:** " + PAYEE,
+         "- payout: " + PAYEE,
+         "> payout: " + PAYEE,
+         "  payout:" + PAYEE + ".  "].each { String line ->
+            assertEquals(PAYEE, PayoutClaim.parse(line).address, line)
         }
-        assertTrue(thrown.message.contains("address, signature, key"), thrown.message)
     }
 
     @Test
-    void aFieldGivenTwiceIsAmbiguousAndRefused() {
-        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
-            PayoutClaim.parse(CLAIM.replace("network: preprod", "network: preprod\nnetwork: mainnet"))
+    void aLineThatOnlyMentionsAPayoutAddressIsNotAClaim() {
+        ["The payout: " + PAYEE + " is wrong",
+         "payout: " + PAYEE + " please",
+         "payout:\n" + PAYEE,
+         "payout: stake_test1uzm5txe0mvatr3d3q5gwqepm9eqpcdwy3zl6dtk7sj3sy5gx4v2ld",
+         "payout: " + PAYEE.toUpperCase(),
+         PAYEE].each { String body ->
+            assertThrows(IllegalArgumentException, { PayoutClaim.parse(body) }, body)
         }
-        assertTrue(thrown.message.contains("network more than once"), thrown.message)
     }
 
     @Test
-    void aCommentWithoutTheVersionLineIsNotAClaim() {
+    void theSameAddressGivenTwiceIsOneClaim() {
+        assertEquals(PAYEE, PayoutClaim.parse("payout: " + PAYEE + "\npayout: `" + PAYEE + "`").address)
+    }
+
+    @Test
+    void twoDifferentAddressesAreAmbiguousAndRefused() {
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
-            PayoutClaim.parse(CLAIM.replace("trevorism-bounty-claim/v1", "trevorism-bounty-claim/v2"))
+            PayoutClaim.parse("payout: " + PAYEE + "\npayout: " + OTHER)
         }
-        assertTrue(thrown.message.contains(PayoutClaim.VERSION), thrown.message)
+        assertTrue(thrown.message.contains("more than one payout address"), thrown.message)
+    }
+
+    @Test
+    void aBodyWithoutAPayoutLineSaysWhatOneLooksLike() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) { PayoutClaim.parse("LGTM") }
+
+        assertTrue(thrown.message.contains(PayoutClaim.EXAMPLE), thrown.message)
         assertThrows(IllegalArgumentException) { PayoutClaim.parse(null) }
     }
 }

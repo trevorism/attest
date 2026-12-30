@@ -8,53 +8,34 @@ import java.util.regex.Pattern
 @TypeChecked
 class PayoutClaim {
 
-    static final String VERSION = "trevorism-bounty-claim/v1"
-    static final List<String> FIELDS = ["contribution", "network", "address", "signature", "key"]
+    static final String EXAMPLE = "payout: addr1..."
 
-    private static final Pattern FIELD_LINE = ~/^([a-z]+)\s*:\s*(\S+)$/
+    private static final Pattern PAYOUT_LINE =
+            ~/^(?i:(?:bounty\s+)?payout(?:\s+address)?)(?:\s*:\s*|\s+)(addr(?:_test)?1[02-9ac-hj-np-z]+)[.,;!]?$/
+    private static final Pattern MARKUP = ~/[`*]/
+    private static final Pattern LIST_OR_QUOTE = ~/^[\s>+-]+/
 
-    final String contribution
-    final String network
     final String address
-    final String signature
-    final String key
 
-    private PayoutClaim(Map<String, String> fields) {
-        this.contribution = fields.contribution
-        this.network = fields.network
-        this.address = fields.address
-        this.signature = fields.signature
-        this.key = fields.key
-    }
-
-    static String messageFor(String network, String contribution) {
-        return "${VERSION} ${network} ${contribution}".toString()
+    private PayoutClaim(String address) {
+        this.address = address
     }
 
     static PayoutClaim parse(String body) {
-        List<String> lines = (body ?: "").readLines()
-                .collect { String line -> line.trim() }
-                .findAll { String line -> line && !line.startsWith("```") }
-        int start = lines.indexOf(VERSION)
-        if (start < 0) {
-            throw new IllegalArgumentException("it does not contain a ${VERSION} line")
-        }
-        Map<String, String> fields = [:]
-        for (String line : lines.subList(start + 1, lines.size())) {
-            Matcher field = FIELD_LINE.matcher(line)
-            if (!field.matches()) {
-                break
+        Set<String> addresses = new LinkedHashSet<>()
+        for (String line : (body ?: "").readLines()) {
+            String plain = line.replaceAll(MARKUP, "").replaceFirst(LIST_OR_QUOTE, "").trim()
+            Matcher payout = PAYOUT_LINE.matcher(plain)
+            if (payout.matches()) {
+                addresses << payout.group(1)
             }
-            String name = field.group(1)
-            if (fields.containsKey(name)) {
-                throw new IllegalArgumentException("it gives ${name} more than once")
-            }
-            fields[name] = field.group(2)
         }
-        List<String> missing = FIELDS.findAll { String name -> !fields[name] }
-        if (missing) {
-            throw new IllegalArgumentException("it is missing ${missing.join(', ')}")
+        if (!addresses) {
+            throw new IllegalArgumentException("it has no payout line, such as '${EXAMPLE}'")
         }
-        return new PayoutClaim(fields)
+        if (addresses.size() > 1) {
+            throw new IllegalArgumentException("it names more than one payout address")
+        }
+        return new PayoutClaim(addresses.first())
     }
 }

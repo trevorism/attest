@@ -1,17 +1,12 @@
 package com.trevorism.service
 
 import com.bloxbean.cardano.client.address.Address
-import com.bloxbean.cardano.client.cip.cip30.CIP30DataSigner
-import com.bloxbean.cardano.client.cip.cip30.DataSignature
 import com.bloxbean.cardano.client.common.model.Network
-import com.bloxbean.cardano.client.crypto.Blake2bUtil
 import com.trevorism.contract.CardanoNetwork
 import com.trevorism.model.ClaimComment
 import com.trevorism.model.WorkContribution
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
-
-import java.nio.charset.StandardCharsets
 
 @Singleton
 @TypeChecked
@@ -42,8 +37,8 @@ class PayoutClaimVerifier {
         if (comment.author != contribution.author) {
             return "it was posted by someone other than the contribution's author"
         }
-        if (comment.edited) {
-            return "it has been edited since it was posted; to change address, post a new claim"
+        if (!Boolean.FALSE.equals(comment.editedByOthers)) {
+            return "someone other than its author has edited it; the author can post the payout line again"
         }
         PayoutClaim claim
         try {
@@ -51,43 +46,16 @@ class PayoutClaimVerifier {
         } catch (IllegalArgumentException e) {
             return e.message
         }
-        if (!claim.network.equalsIgnoreCase(networkName)) {
-            return "it claims on ${claim.network}, not ${networkName}".toString()
-        }
-        if (!claim.contribution.equalsIgnoreCase(contribution.ref)) {
-            return "it claims ${claim.contribution}, not ${contribution.ref}".toString()
-        }
         try {
             CardanoNetwork.requireAddressOn("payee", claim.address, network)
         } catch (IllegalArgumentException e) {
             return "its address cannot be paid on ${networkName}: ${e.message}".toString()
         }
-        byte[] declared
         try {
-            declared = new Address(claim.address).bytes
+            new Address(claim.address)
         } catch (Exception ignored) {
-            return "its address is not a valid Cardano address"
+            return "${claim.address} is not a valid Cardano address".toString()
         }
-        return signatureRefusal(claim, declared, PayoutClaim.messageFor(networkName, contribution.ref))
-    }
-
-    private static String signatureRefusal(PayoutClaim claim, byte[] declared, String message) {
-        try {
-            DataSignature signature = new DataSignature(claim.signature, claim.key)
-            if (!CIP30DataSigner.INSTANCE.verify(signature)) {
-                return "its signature does not verify for the address it was made with"
-            }
-            if (!Arrays.equals(signature.address(), declared)) {
-                return "it was signed with an address other than the one it declares"
-            }
-            byte[] signed = signature.coseSign1().payload()
-            byte[] expected = message.getBytes(StandardCharsets.UTF_8)
-            if (!Arrays.equals(signed, expected) && !Arrays.equals(signed, Blake2bUtil.blake2bHash224(expected))) {
-                return "it signs something other than '${message}'".toString()
-            }
-            return null
-        } catch (Exception e) {
-            return "its signature cannot be read: ${e.message}".toString()
-        }
+        return null
     }
 }

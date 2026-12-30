@@ -4,15 +4,16 @@ import io.micronaut.core.annotation.Introspected
 import io.swagger.v3.oas.annotations.media.Schema
 
 @Introspected
-@Schema(description = "A comment on a contribution that docket found looking like a signed payout claim")
+@Schema(description = "A contribution's description, or a comment on it, that docket found mentioning a payout address")
 class ClaimComment {
 
     String url
     String body
     @Schema(description = "Its author by immutable account id, or null when no person wrote it", example = "github:583231")
     String author
-    @Schema(description = "When it was written, in epoch milliseconds")
+    @Schema(description = "When it was posted, in epoch milliseconds; a description counts from when its contribution was "
+            + "opened")
     long createdAt
-    @Schema(description = "Whether it has ever been edited")
-    boolean edited
+    @Schema(description = "Whether anyone but its author has changed it; absent counts as yes")
+    Boolean editedByOthers
 }
