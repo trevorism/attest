@@ -39,16 +39,15 @@ Everyone a payout depends on, and what bounds them:
 | the escrow validator | settlement | its code |
 | the maintainers | an accepted contribution really resolves the item | the funder's choice of project; public evidence on every payout |
 | the tracker and code host (GitHub, Jira) | the item's state, who authored the contribution and the payout claim | — |
-| the solver's wallet | the payout address | a signature only that wallet can make |
 | the oracle (Trevorism) | reporting all of the above faithfully | public evidence; later, a dispute window |
 
 ## Decisions
 
 | question | decided | rejected, and why |
 |---|---|---|
-| who names the payee | **the solver**, by signing a payout claim on their own contribution; the oracle verifies it | the funder at lock: excludes open bounties. The oracle from an identity registry: needs an account system, and a registry anyone can write is a theft vector |
+| who names the payee | **the solver**, with a payout line on their own contribution; the oracle verifies who wrote it | the funder at lock: excludes open bounties. The oracle from an identity registry: needs an account system, and a registry anyone can write is a theft vector |
 | what "solved" means | a work item reaches a resolved state, linked to an accepted contribution with an author | "the commit that turned the suite green": a merge, a dependency bump or a flaky test can claim it |
-| how solvers prove they are owed | a **signed claim** posted on the contribution, from the wallet to be paid | linked accounts in auth and billing: kept as the account-based alternative below |
+| how solvers prove they are owed | a **payout line** written by the contribution's author, in its description or a comment, and altered by nobody else | linked accounts in auth and billing: kept as the account-based alternative below. A wallet signature over the claim: it stopped no attack the authorship checks do not already stop, and made claiming the hardest step |
 | whether maintainers must agree | **permissionless**: anyone can fund any public item; maintainers can **opt out**, for a whole project or a single item | installing an app: too onerous to adopt. A label or committed file to opt in: makes every bounty wait on a maintainer acting first |
 | how changes reach us | **the solver's own check from the claim page, an hourly reconciliation through the schedule service, and webhooks wherever a maintainer chooses to add one** | app webhooks: need an installation. Webhooks only: one dropped delivery strands a payout |
 | which providers shape the contract | **GitHub and Jira**, deliberately different; GitHub implemented first | GitHub alone: GitHub-shaped assumptions, such as an issue and its fix living in one system, would leak into the contract |
@@ -69,7 +68,7 @@ Everyone a payout depends on, and what bounds them:
   ──────                               ───────────────                       ──────
   GitHub ─┐                            observes "item resolved by            locks bounties against
   Jira   ─┼─ adapters ─► one shape ─►  contribution C, author A";            work feeds; refuses
-  ...    ─┘                            verifies A's signed payout claim;     resolved items and
+  ...    ─┘                            verifies A's payout claim;            resolved items and
                                        attests on chain                      projects that opted out
 ```
 
@@ -106,7 +105,7 @@ repository; Jira holds issues but no code at all.
 
 | capability | why it is needed | required |
 |---|---|---|
-| **read** | the item's state; the accepted contribution and its author, by immutable account id; the contribution's comments with their authors and edit status, for signed claims | yes |
+| **read** | the item's state; the accepted contribution and its author, by immutable account id; the contribution's description and comments, with their authors and who edited them, for payout claims | yes |
 | **opt-out** | a way for maintainers to refuse bounties, by an action only they can take, that anyone can read | yes |
 | **events** | hearing promptly that an item resolved or a claim was posted | the solver's check and the hourly reconciliation always; webhooks where a maintainer adds one |
 | **notify** | telling a solver their claim is missing | optional |
@@ -115,8 +114,8 @@ Because v1 is public-only, **reading needs no installation**: public items, cont
 comments are read with the platform's own credentials. Nothing is installed or granted by the
 projects bounties are placed on.
 
-**Authorship must be provable.** A provider qualifies for signed claims only if it can show a claim
-was written by the contribution's author and never altered. Two kinds of proof both qualify:
+**Authorship must be provable.** A provider qualifies for payout claims only if it can show a claim
+was written by the contribution's author and altered by nobody else. Two kinds of proof both qualify:
 **host-vouched**, where the provider reports the author and edit history (GitHub, Jira, GitLab), and
 **author-signed**, where every comment is signed by its author's own key (Radicle). The contract
 states the requirement, not the mechanism.
@@ -136,7 +135,7 @@ tracker adapter   (where items live)
 
 contribution adapter   (where work lives)
   contribution(ref)       -> { accepted, author: "<provider>:<immutable account id>", url }
-  claims(ref)             -> [ { body, author, createdAt, edited } ]
+  claims(ref)             -> [ { body, author, createdAt, editedByOthers } ]
   notify(ref, message)
 ```
 
@@ -158,7 +157,7 @@ assignee, so the funder must choose it explicitly when locking.
 | events | the solver's check; the hourly reconciliation; a repository webhook if a maintainer adds one | the solver's check; the hourly reconciliation; a webhook if a site admin adds one |
 | resolved when | the issue is closed by a merged pull request | the issue is in a done-category status with a resolution, and is linked to an accepted contribution |
 | finding the contribution | the issue's closing pull request | the development panel, where it is publicly readable; otherwise a merged pull request that references the issue's full URL |
-| read | public REST and GraphQL with the platform's token: the closing pull request, its author's numeric id, comments with author id and `lastEditedAt` | public REST: status category, resolution and its date, development-panel links, comments with author account id and `created`/`updated` for assignee mode |
+| read | public REST and GraphQL with the platform's token: the closing pull request, its author's numeric id, its description and comments with author id, `lastEditedAt` and each edit's author (`userContentEdits`) | public REST: status category, resolution and its date, development-panel links, comments with author account id and `created`/`updated` for assignee mode |
 | notify | a comment from the bot account on the solver's pull request | through the contribution's code host; none in assignee mode, where outsiders usually cannot comment |
 | solver identity | `github:<numeric account id>` | the contribution's provider, e.g. `github:<id>`; `jira:<accountId>` in assignee mode |
 
@@ -167,8 +166,8 @@ APIs, committed opt-out files and optional webhooks, and Radicle through author-
 
 ### Events: the solver, the schedule, and optional webhooks
 
-- **The solver's check.** After posting their signed claim, the solver presses "check now" on
-  escrow's claim page, which asks attest to check that item immediately: read the resolution,
+- **The solver's check.** After their pull request merges, the solver presses "check now" on
+  escrow's bounty page, which asks attest to check that item immediately: read the resolution,
   verify the claim, attest, settle. The person who wants paying is the event, and they are
   motivated to fire it. The funder can press it too. Like `refresh`, the route is open, and costs
   no more than a refresh.
@@ -194,57 +193,57 @@ accepts public trackers only.
 - **Opting out also stops the system's one comment**: no claim reminders are posted in a project
   that has refused bounties.
 
-## The signed payout claim
+## The payout claim
 
-The solver proves which address is owed by signing a message with that wallet, using CIP-30
-`signData`, which every Cardano wallet provides, and posting the result as a comment on their own
-contribution:
+The solver names the address to be paid with one line on their contribution, in its description or
+in a comment on it:
 
 ```
-trevorism-bounty-claim/v1
-contribution: github:trevorism/attest/pull/57
-network: preprod
-address: addr_test1qr9lzxr6...
-signature: 845846a2...
-key: a4010103...
+payout: addr_test1qr9lzxr6...
 ```
 
-The signed message is the line `trevorism-bounty-claim/v1 preprod github:trevorism/attest/pull/57`,
-and CIP-30 places the signing address in the signature's protected header.
+Case, a leading `Bounty`, a trailing `address`, a missing colon, list and quote markers, and Markdown
+emphasis or code spans are all tolerated, so ``**Bounty payout:** `addr1...` `` counts. Most solvers
+write it into the pull request's description beside `Closes #42`, so claiming costs no extra step.
 
 attest verifies, itself, before naming anyone as payee:
 
-1. The comment's author is the contribution's author, by immutable account id.
-2. The comment has **never been edited**: on GitHub its `lastEditedAt` is empty; in Jira assignee
-   mode its `updated` equals its `created`. To change address, a solver posts a new claim.
-3. The signature is valid (cardano-client-lib's `CIP30DataSigner.verify`).
-4. The signed message names **this** contribution and **this** network, so a claim cannot be
-   replayed on another contribution or another network.
-5. The address in the signature's header equals the declared address, and is an address on the
-   bounty's network.
+1. The claim's author is the contribution's author, by immutable account id.
+2. **Nobody else has altered it.** The code host vouches for every edit: on GitHub, each entry in
+   its edit history (`userContentEdits`) was made by the author, so authors may correct their own
+   claim. An edit by anyone else, a revision deleted from the history, or a history docket cannot
+   read in full voids it. In Jira assignee mode, which shows no editors, its `updated` must equal
+   its `created`.
+3. It names exactly one address, and that address is valid on the bounty's network.
 
-If several claims qualify, the newest counts.
+If several claims qualify, the newest counts. A description counts from when its contribution was
+opened, so any qualifying comment outranks it; to change address, post the line again as a comment.
 
 What this rules out:
 
 | attack | why it fails |
 |---|---|
 | someone else posts a claim on the contribution | they are not its author |
-| a maintainer edits the solver's claim to their own address | an edited claim is ignored |
-| a claim copied from another contribution or network | the signed message names its own contribution and network |
+| a maintainer edits the solver's claim to their own address | an edit by anyone but the author voids it |
+| a maintainer edits it and deletes the revision to hide it | a deleted revision voids it too |
 | registering someone's identity before them | there is no registry to write to |
 
-What it still trusts: that the code host reports authorship truthfully, and that the solver's
-account there is not compromised. A compromised account can post a claim, as it could under any
-account-based design.
+A claim copied onto another contribution, or another network, only ever pays the address it names,
+and an address already carries its network. The first version therefore asked for more than it
+needed: a CIP-30 signature from the payee's wallet over the contribution and network. It was dropped
+on 2026-12-30 because no attack above depends on it, and it made claiming the hardest step for
+solvers: a browser wallet, a visit to escrow, and a six-line comment that could never be edited.
 
-The escrow UI offers a page for this: connect a wallet, enter the contribution, sign, copy the
-comment to paste, then press "check now".
+What it still trusts: that the code host reports authorship and edit history truthfully, and that
+the solver's account there is not compromised. A compromised account can post a claim, as it could
+under any account-based design.
+
+The escrow board's bounty page hands the solver the exact lines to paste, and offers "check now".
 
 ## Oracle: attest, unchanged contracts
 
 attest gains one generic **work observer**, alongside the test-suite observer. It reads `docket`'s
-neutral resolution, verifies the author's signed claim, and publishes:
+neutral resolution, verifies the author's payout claim, and publishes:
 
 | attestation field | value |
 |---|---|
@@ -268,7 +267,7 @@ Existing rules do real work here:
   resolution must postdate the bounty, the claim must precede its deadline, and opening a feed has
   no time rule.
 
-The evidence (the contribution's link and the claim comment's link) is published in transaction
+The evidence (the contribution's link and the claim's link) is published in transaction
 metadata next to the payload, so anyone can audit a payout. It is deliberately outside the hashed
 payload: adding a field to the payload would change its Aiken type, and with it the escrow
 validator.
@@ -319,14 +318,14 @@ fee terms in escrow config already make a one-line change.
    opted out. Otherwise it registers the item with `docket` (idempotent) and locks against
    `work:<id>`, subject = id, required = `resolved`, paying the settlement fee. The bounty appears
    on the escrow board, where solvers find it.
-2. **Solve.** Someone opens a contribution and posts their signed payout claim on it, at any time
-   before the deadline.
+2. **Solve.** Someone opens a contribution with a payout line in its description, or posts one as a
+   comment, at any time before the deadline.
 3. **Accept.** A maintainer merges it, resolving the item.
 4. **Check.** The solver presses "check now"; otherwise the hourly reconciliation, or a webhook
    where one exists, gets there.
 5. **Attest.** attest observes the resolution, verifies the author's claim, and opens the item's
    feed with that attestation.
-6. **Settle.** The sweeper claims; the reward goes to the solver's signed address. attest retires
+6. **Settle.** The sweeper claims; the reward goes to the solver's claimed address. attest retires
    the feed once no open bounty depends on it.
 
 ## Rules for the cases that need one
@@ -345,7 +344,7 @@ harness for the settlement path. Then they leave the lock form. Suite attestatio
 ### A solver who has not posted a claim
 
 - attest declines, naming the missing claim, and `docket`'s bot posts **one** comment on the solver's
-  own contribution: the amount, the deadline, and a link to the escrow page that prepares a claim.
+  own contribution: the amount, the deadline, and the payout line to add.
   Nothing is posted in a project that has opted out.
 - Once the claim is posted, the solver's "check now", or the hourly reconciliation, settles it.
 - If no valid claim appears before the deadline, the funder can refund. The deadline is the
@@ -378,7 +377,7 @@ An earlier version of this design bound identity through accounts: auth would ho
 `LinkedIdentity` records created by an OAuth link flow (OIDC for Google, Microsoft and GitLab;
 access token plus the provider's user endpoint for GitHub and Atlassian, which issue no
 `id_token`), and billing would resolve payout addresses through Vendors with an immutable owner.
-It is not needed for v1, because signed claims attribute payment without any account. It remains
+It is not needed for v1, because payout claims attribute payment without any account. It remains
 the path for solvers who will not hold a wallet, should that matter.
 
 Separately, billing's free-text `externalId` remains a weakness for the existing configured
@@ -408,12 +407,12 @@ Each step depends on the one before it. Preprod only, as everything else is.
    GitHub implementing both through its public API; opt-out detection (committed file and
    `no-bounty` label); the bot account for claim reminders; optional webhook ingestion emitting
    `workResolved`; and the hourly reconciliation task on the `schedule` service.
-2. **attest.** The generic work observer, signed-claim verification, the per-item "check now"
+2. **attest.** The generic work observer, payout-claim verification, the per-item "check now"
    route, the feed lifecycle (open on first attestation, retire when unreferenced), a subscription
    to `workResolved`, and no observation age limit for work.
 3. **escrow.** The item picker for any public item, the maintainer disclosure, refusing resolved
-   and opted-out items, open bounties on the board, and the page that prepares a signed claim and
-   offers "check now".
+   and opted-out items, open bounties on the board, and the bounty page that hands solvers their
+   payout line and offers "check now".
 4. **Retire suite bounties** from the lock form, keeping suite attestations as gates.
 5. **Jira.** The tracker adapter, resolving to GitHub contributions through the development panel
    or URL references, opt-out through the project description and labels, and assignee mode for

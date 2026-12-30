@@ -18,7 +18,7 @@ class DocketClientTest {
         "resolvedAt":1798349975000,"contribution":{"ref":"github:trevorism/attest/pull/57",
         "url":"https://github.com/trevorism/attest/pull/57","accepted":true,"author":"github:583231",
         "authorLogin":"octocat","claims":[{"url":"https://github.com/trevorism/attest/pull/57#issuecomment-1",
-        "body":"trevorism-bounty-claim/v1","author":"github:583231","createdAt":1798350000000,"edited":false}]},
+        "body":"payout: addr_test1...","author":"github:583231","createdAt":1798350000000,"editedByOthers":false}]},
         "addedByALaterDocket":"ignored"}"""
 
     List<String> requested = []
@@ -45,7 +45,7 @@ class DocketClientTest {
         assertEquals(1798349975000L, resolution.resolvedAt)
         assertEquals("github:583231", resolution.contribution.author)
         assertEquals(1, resolution.contribution.claims.size())
-        assertFalse(resolution.contribution.claims[0].edited)
+        assertFalse(resolution.contribution.claims[0].editedByOthers)
         assertEquals(1798350000000L, resolution.contribution.claims[0].createdAt)
     }
 

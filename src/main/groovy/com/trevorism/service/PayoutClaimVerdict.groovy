@@ -22,7 +22,7 @@ class PayoutClaimVerdict {
             return "the payout goes to ${payee.address}, as claimed in ${payee.commentUrl}".toString()
         }
         if (!rejections) {
-            return "nobody has posted a signed payout claim on the contribution yet"
+            return "nobody has posted a payout line on the contribution yet, such as '${PayoutClaim.EXAMPLE}'".toString()
         }
         return "no payout claim on the contribution qualifies: ${rejections.join('; ')}".toString()
     }
