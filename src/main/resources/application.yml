@@ -31,6 +31,7 @@ cardano:
     max-feeds-per-refresh: 3
   publisher:
     secret-resource: projects/trevorism-keys/secrets/attest-oracle-mnemonic/versions/latest
+    mainnet-secret-resource: projects/trevorism-keys/secrets/attest-oracle-mnemonic-mainnet/versions/latest
     max-observation-age-millis: 86400000
   trigger:
     testing-wait-millis: 45000

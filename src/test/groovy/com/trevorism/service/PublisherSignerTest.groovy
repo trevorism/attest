@@ -16,25 +16,32 @@ class PublisherSignerTest {
     static final String PUBLISHED_TEST_VECTOR_NEVER_FUND_THIS =
             "test walk nut penalty hip pave soap entry language right filter choice"
 
+    static final String SECOND_PUBLISHED_TEST_VECTOR_NEVER_FUND_THIS =
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+
     static final String SECRET_RESOURCE = "projects/test/secrets/cardano-oracle-mnemonic/versions/latest"
+    static final String MAINNET_RESOURCE = "projects/test/secrets/cardano-oracle-mnemonic-mainnet/versions/latest"
 
     static class CountingSecrets extends GoogleSecretManager {
         int reads = 0
         String askedFor
+        Map<String, String> held = [(SECRET_RESOURCE): PUBLISHED_TEST_VECTOR_NEVER_FUND_THIS,
+                                    (MAINNET_RESOURCE): SECOND_PUBLISHED_TEST_VECTOR_NEVER_FUND_THIS]
 
         @Override
         String read(String resource) {
             reads++
             askedFor = resource
-            return PUBLISHED_TEST_VECTOR_NEVER_FUND_THIS
+            return held[resource]
         }
     }
 
     static class StubSigner extends PublisherSigner {
         final CountingSecrets secrets
 
-        StubSigner(CountingSecrets secrets = new CountingSecrets(), String resource = SECRET_RESOURCE) {
-            super(secrets, resource)
+        StubSigner(CountingSecrets secrets = new CountingSecrets(), String resource = SECRET_RESOURCE,
+                   String mainnetResource = "") {
+            super(secrets, resource, mainnetResource)
             this.secrets = secrets
         }
 
@@ -44,7 +51,7 @@ class PublisherSignerTest {
     }
 
     static PublisherSigner unconfigured(String resource) {
-        return new PublisherSigner(new CountingSecrets(), resource)
+        return new PublisherSigner(new CountingSecrets(), resource, "")
     }
 
     static String minimalTransactionHex() {
@@ -58,14 +65,14 @@ class PublisherSignerTest {
 
     @Test
     void aDeploymentWithNoSecretConfiguredIsNotAPublisher() {
-        assertEquals(false, unconfigured("").configured)
-        assertEquals(false, unconfigured(null).configured)
-        assertEquals(false, unconfigured("   ").configured)
+        assertEquals(false, unconfigured("").isConfiguredFor(Networks.preprod()))
+        assertEquals(false, unconfigured(null).isConfiguredFor(Networks.preprod()))
+        assertEquals(false, unconfigured("   ").isConfiguredFor(Networks.preprod()))
     }
 
     @Test
     void aDeploymentWithASecretConfiguredIsAPublisher() {
-        assertEquals(true, new StubSigner().configured)
+        assertEquals(true, new StubSigner().isConfiguredFor(Networks.preprod()))
     }
 
     @Test
@@ -79,29 +86,60 @@ class PublisherSignerTest {
 
     @Test
     void theKeyHashComesFromTheMnemonicAndIsStable() {
-        String first = new StubSigner().keyHash()
+        String first = new StubSigner().keyHash(Networks.preprod())
         assertEquals(56, first.length())
-        assertEquals(first, new StubSigner().keyHash())
+        assertEquals(first, new StubSigner().keyHash(Networks.preprod()))
     }
 
     @Test
     void theAddressIsBuiltForTheNetworkAskedFor() {
-        assertTrue(new StubSigner().addressOn(Networks.preprod()).startsWith("addr_test1"))
-        assertTrue(new StubSigner().addressOn(Networks.mainnet()).startsWith("addr1"))
+        StubSigner signer = new StubSigner(new CountingSecrets(), SECRET_RESOURCE, MAINNET_RESOURCE)
+        assertTrue(signer.addressOn(Networks.preprod()).startsWith("addr_test1"))
+        assertTrue(signer.addressOn(Networks.mainnet()).startsWith("addr1"))
     }
 
     @Test
-    void theKeyHashIsTheSameWhicheverNetworkTheAddressIsBuiltFor() {
+    void theTestNetworksShareTheTestnetKey() {
         StubSigner signer = new StubSigner()
-        assertNotEquals(signer.addressOn(Networks.preprod()), signer.addressOn(Networks.mainnet()))
-        assertEquals(signer.keyHash(), signer.keyHash())
+        assertEquals(signer.keyHash(Networks.preprod()), signer.keyHash(Networks.preview()))
+    }
+
+    @Test
+    void mainnetHasNoKeyUntilItsOwnSecretIsConfigured() {
+        StubSigner signer = new StubSigner()
+
+        assertEquals(false, signer.isConfiguredFor(Networks.mainnet()))
+        IllegalStateException thrown = assertThrows(IllegalStateException) {
+            signer.witnessFor(minimalTransactionHex(), Networks.mainnet())
+        }
+        assertTrue(thrown.message.contains("never signs mainnet with the testnet key"), thrown.message)
+        assertEquals(0, signer.reads)
+    }
+
+    @Test
+    void mainnetSignsWithItsOwnKeyAndNeverTheTestnetOne() {
+        StubSigner signer = new StubSigner(new CountingSecrets(), SECRET_RESOURCE, MAINNET_RESOURCE)
+
+        assertEquals(true, signer.isConfiguredFor(Networks.mainnet()))
+        assertNotEquals(signer.keyHash(Networks.preprod()), signer.keyHash(Networks.mainnet()))
+    }
+
+    @Test
+    void aMainnetSecretHoldingTheTestnetMnemonicIsRefused() {
+        CountingSecrets copied = new CountingSecrets()
+        copied.held[MAINNET_RESOURCE] = "  " + PUBLISHED_TEST_VECTOR_NEVER_FUND_THIS.toUpperCase() + "\n"
+        StubSigner signer = new StubSigner(copied, SECRET_RESOURCE, MAINNET_RESOURCE)
+
+        IllegalStateException thrown = assertThrows(IllegalStateException) { signer.keyHash(Networks.mainnet()) }
+        assertTrue(thrown.message.contains("holds the testnet mnemonic"), thrown.message)
+        assertTrue(signer.keyHash(Networks.preprod()).length() == 56)
     }
 
     @Test
     void theSecretIsReadOnceAndRemembered() {
         StubSigner signer = new StubSigner()
-        signer.keyHash()
-        signer.keyHash()
+        signer.keyHash(Networks.preprod())
+        signer.keyHash(Networks.preview())
         signer.addressOn(Networks.preprod())
         assertEquals(1, signer.reads)
     }

@@ -28,12 +28,12 @@ class PlatformPublisher {
 
     PublisherIdentity identity(String networkName) {
         Network network = CardanoNetwork.resolve(networkName)
-        if (!signer.configured) {
+        if (!signer.isConfiguredFor(network)) {
             return new PublisherIdentity(configured: false, network: networkName)
         }
         try {
             return new PublisherIdentity(configured: true, network: networkName,
-                    keyHash: signer.keyHash(), address: signer.addressOn(network))
+                    keyHash: signer.keyHash(network), address: signer.addressOn(network))
         } catch (Exception e) {
             return new PublisherIdentity(configured: true, network: networkName, problem: e.message)
         }
@@ -50,17 +50,17 @@ class PlatformPublisher {
     }
 
     SubmittedTransaction bootstrapWork(WorkAttestation work) {
-        WorkAttestation ours = work.signedAs(ourKeyHash(null), ourAddress(null, work.network))
+        WorkAttestation ours = work.signedAs(ourKeyHash(null, work.network), ourAddress(null, work.network))
         return signAndSubmit(oracleService.prepareWorkBootstrap(ours).cborHex, ours.network, ours.publisherKeyHash)
     }
 
     SubmittedTransaction publishWork(WorkAttestation work) {
-        WorkAttestation ours = work.signedAs(ourKeyHash(null), ourAddress(null, work.network))
+        WorkAttestation ours = work.signedAs(ourKeyHash(null, work.network), ourAddress(null, work.network))
         return signAndSubmit(oracleService.prepareWorkPublish(ours).cborHex, ours.network, ours.publisherKeyHash)
     }
 
     SubmittedTransaction retire(String networkName, UtxoReference oracleUtxo) {
-        RetireRequest ours = new RetireRequest(network: networkName, publisherKeyHash: ourKeyHash(null),
+        RetireRequest ours = new RetireRequest(network: networkName, publisherKeyHash: ourKeyHash(null, networkName),
                 publisherAddress: ourAddress(null, networkName), oracleUtxo: oracleUtxo)
         return signAndSubmit(oracleService.prepareRetire(ours).cborHex, networkName, ours.publisherKeyHash)
     }
@@ -68,7 +68,7 @@ class PlatformPublisher {
     private PublishRequest addressedToUs(PublishRequest request) {
         return new PublishRequest(
                 network: request.network,
-                publisherKeyHash: ourKeyHash(request.publisherKeyHash),
+                publisherKeyHash: ourKeyHash(request.publisherKeyHash, request.network),
                 publisherAddress: ourAddress(request.publisherAddress, request.network),
                 oracleUtxo: request.oracleUtxo,
                 fundingUtxos: request.fundingUtxos,
@@ -79,7 +79,7 @@ class PlatformPublisher {
     private BootstrapRequest addressedToUs(BootstrapRequest request) {
         return new BootstrapRequest(
                 network: request.network,
-                publisherKeyHash: ourKeyHash(request.publisherKeyHash),
+                publisherKeyHash: ourKeyHash(request.publisherKeyHash, request.network),
                 publisherAddress: ourAddress(request.publisherAddress, request.network),
                 fundingUtxos: request.fundingUtxos,
                 contributorId: request.contributorId,
@@ -87,8 +87,8 @@ class PlatformPublisher {
                 oracleLovelace: request.oracleLovelace)
     }
 
-    private String ourKeyHash(String requested) {
-        String ours = signer.keyHash()
+    private String ourKeyHash(String requested, String networkName) {
+        String ours = signer.keyHash(CardanoNetwork.resolve(networkName))
         if (requested && requested != ours) {
             throw new IllegalArgumentException("This deployment signs only as ${ours}; to publish as ${requested}, " +
                     "build an unsigned transaction and sign it with that publisher's own wallet")

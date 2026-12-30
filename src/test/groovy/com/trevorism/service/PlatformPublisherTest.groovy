@@ -84,11 +84,11 @@ class PlatformPublisherTest {
         String witnessedCbor
 
         FixedSigner(String resource = "projects/test/secrets/oracle/versions/latest") {
-            super(new GoogleSecretManager(), resource)
+            super(new GoogleSecretManager(), resource, "")
         }
 
         @Override
-        String keyHash() {
+        String keyHash(com.bloxbean.cardano.client.common.model.Network network) {
             return "cbf1187aeed94ffd4e04fd35a89e805047cb9e7e127a6e216eb1910c"
         }
 
@@ -123,7 +123,7 @@ class PlatformPublisherTest {
 
     @Test
     void anUnconfiguredDeploymentReportsItIsNotAPublisher() {
-        def (PlatformPublisher publisher) = built(new PublisherSigner(new GoogleSecretManager(), ""))
+        def (PlatformPublisher publisher) = built(new PublisherSigner(new GoogleSecretManager(), "", ""))
 
         PublisherIdentity identity = publisher.identity("preprod")
         assertEquals(false, identity.configured)
@@ -146,7 +146,7 @@ class PlatformPublisherTest {
     void aKeyThatIsConfiguredButUnreadableIsReportedRatherThanThrown() {
         FixedSigner unreachable = new FixedSigner() {
             @Override
-            String keyHash() {
+            String keyHash(com.bloxbean.cardano.client.common.model.Network network) {
                 throw new IllegalStateException("Could not read the secret: the server answered 403")
             }
         }
@@ -292,7 +292,7 @@ class PlatformPublisherTest {
 
     @Test
     void anUnconfiguredDeploymentCannotPublishOnItsOwnBehalf() {
-        def (PlatformPublisher publisher) = built(new PublisherSigner(new GoogleSecretManager(), ""))
+        def (PlatformPublisher publisher) = built(new PublisherSigner(new GoogleSecretManager(), "", ""))
 
         IllegalStateException thrown = assertThrows(IllegalStateException) {
             publisher.publish(publishRequest())

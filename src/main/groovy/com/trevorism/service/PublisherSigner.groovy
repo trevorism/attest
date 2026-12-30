@@ -16,25 +16,39 @@ import co.nstant.in.cbor.CborBuilder
 import co.nstant.in.cbor.CborEncoder
 import co.nstant.in.cbor.model.DataItem
 
+import java.util.concurrent.ConcurrentHashMap
+
 @Singleton
 @TypeChecked
 class PublisherSigner {
 
+    static final String NO_TESTNET_KEY = "This deployment holds no publisher key, so it cannot sign on its own " +
+            "behalf; set cardano.publisher.secret-resource, or build an unsigned transaction and sign it with a wallet"
+    static final String NO_MAINNET_KEY = "This deployment holds no mainnet publisher key, and never signs mainnet " +
+            "with the testnet key; set cardano.publisher.mainnet-secret-resource, or build an unsigned transaction " +
+            "and sign it with a wallet"
+    static final String MAINNET_KEY_IS_THE_TESTNET_KEY = "The mainnet publisher secret holds the testnet mnemonic; " +
+            "mainnet needs a mnemonic of its own, so this deployment will not sign mainnet with it"
+
     private final GoogleSecretManager secrets
-    private final String secretResource
-    private String cachedMnemonic
+    private final String testnetResource
+    private final String mainnetResource
+    private final Map<String, String> mnemonics = new ConcurrentHashMap<String, String>()
 
-    PublisherSigner(GoogleSecretManager secrets, @Value('${cardano.publisher.secret-resource:}') String secretResource) {
+    PublisherSigner(GoogleSecretManager secrets,
+                    @Value('${cardano.publisher.secret-resource:}') String testnetResource,
+                    @Value('${cardano.publisher.mainnet-secret-resource:}') String mainnetResource) {
         this.secrets = secrets
-        this.secretResource = secretResource?.trim()
+        this.testnetResource = testnetResource?.trim()
+        this.mainnetResource = mainnetResource?.trim()
     }
 
-    boolean isConfigured() {
-        return secretResource as boolean
+    boolean isConfiguredFor(Network network) {
+        return resourceFor(network) as boolean
     }
 
-    String keyHash() {
-        Credential payment = new Address(accountOn(CardanoNetwork.resolve("preprod")).baseAddress())
+    String keyHash(Network network) {
+        Credential payment = new Address(accountOn(network).baseAddress())
                 .paymentCredential
                 .orElseThrow { new IllegalStateException("The publisher key derives an address with no payment credential") }
         return HexUtil.encodeHexString(payment.bytes)
@@ -61,18 +75,41 @@ class PublisherSigner {
         return encoded.toByteArray()
     }
 
-    private Account accountOn(Network network) {
-        return new Account(network, mnemonic())
+    private String resourceFor(Network network) {
+        return CardanoNetwork.isMainnet(network) ? mainnetResource : testnetResource
     }
 
-    private String mnemonic() {
-        if (!configured) {
-            throw new IllegalStateException("This deployment holds no publisher key, so it cannot sign on its own behalf; " +
-                    "set cardano.publisher.secret-resource, or build an unsigned transaction and sign it with a wallet")
+    private Account accountOn(Network network) {
+        return new Account(network, mnemonicFor(network))
+    }
+
+    private String mnemonicFor(Network network) {
+        boolean mainnet = CardanoNetwork.isMainnet(network)
+        String resource = resourceFor(network)
+        if (!resource) {
+            throw new IllegalStateException(mainnet ? NO_MAINNET_KEY : NO_TESTNET_KEY)
         }
-        if (!cachedMnemonic) {
-            cachedMnemonic = secrets.read(secretResource)
+        String mnemonic = remembered(resource)
+        if (mainnet && testnetResource && sameWords(mnemonic, remembered(testnetResource))) {
+            throw new IllegalStateException(MAINNET_KEY_IS_THE_TESTNET_KEY)
         }
-        return cachedMnemonic
+        return mnemonic
+    }
+
+    private String remembered(String resource) {
+        String mnemonic = mnemonics.get(resource)
+        if (!mnemonic) {
+            mnemonic = secrets.read(resource)
+            mnemonics.put(resource, mnemonic)
+        }
+        return mnemonic
+    }
+
+    private static boolean sameWords(String one, String other) {
+        return words(one) == words(other)
+    }
+
+    private static List<String> words(String mnemonic) {
+        return (mnemonic ?: "").trim().toLowerCase().split(/\s+/).toList()
     }
 }

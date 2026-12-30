@@ -64,7 +64,7 @@ class OracleControllerTest {
 
     static class StubPlatformPublisher extends PlatformPublisher {
         StubPlatformPublisher() {
-            super(new StubService(), new PublisherSigner(new GoogleSecretManager(), ""), new StubSubmitter())
+            super(new StubService(), new PublisherSigner(new GoogleSecretManager(), "", ""), new StubSubmitter())
         }
 
         @Override
