@@ -198,7 +198,7 @@ class OracleService {
         return new OracleTransactionBuilder(contractFor(publisherKeyHash))
     }
 
-    @Memoized
+    @Memoized(maxCacheSize = 32)
     protected OracleContract contractFor(String publisherKeyHash) {
         return new OracleContract(publisherOrDefault(publisherKeyHash))
     }
