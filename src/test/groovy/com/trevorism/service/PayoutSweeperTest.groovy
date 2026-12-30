@@ -96,7 +96,7 @@ class PayoutSweeperTest {
         int signatures = 0
 
         StubSigner() {
-            super(null, "")
+            super(null, "", "")
         }
 
         @Override

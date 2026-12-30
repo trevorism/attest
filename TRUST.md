@@ -106,10 +106,11 @@ service would be a publicly writable oracle.
 
 ## Key custody
 
-The publisher mnemonic lives in Secret Manager in `trevorism-keys`, read over REST with the token
+Each publisher mnemonic lives in Secret Manager in `trevorism-keys`: `attest-oracle-mnemonic` for the
+test networks and `attest-oracle-mnemonic-mainnet` for mainnet. Both are read over REST with the token
 the App Engine metadata server issues to attest's own service account,
 `attest@trevorism-project.iam.gserviceaccount.com`, set in `app.yaml`. That account is the only one
-granted `secretAccessor` on the secret. Every other service in `trevorism-project` runs as the
+granted `secretAccessor` on either secret. Every other service in `trevorism-project` runs as the
 project's default App Engine identity, which holds Editor on the project. While attest shared that
 identity, compromising any of those services would have exposed the key. PR candidates also run as
 that identity, so `KeyCustody.feature` checks this in both directions: a candidate must be refused
@@ -121,16 +122,23 @@ the oracle key as a side effect. It does **not** protect against attest itself b
 the token that reads the secret is attest's own, so anything that achieves code execution or an
 SSRF reaching the metadata server gets the key wherever it is stored.
 
-Closing that gap means the key never entering the process — signing in Cloud KMS rather than
-reading a mnemonic. That is the right end state for mainnet and is not worth the complexity for
-testnet float.
+Closing that gap means the key never entering the process: signing in Cloud KMS rather than
+reading a mnemonic. Mainnet was given a mnemonic of its own instead, so a breach of attest still
+exposes the key of whichever network it is serving.
 
-The blast radius today is bounded by the balance of one address, which holds operating funds for
-fees and nothing else. Rotation is adding a secret version; a running instance keeps the mnemonic
-it already read until it recycles.
+The blast radius of a stolen key is not just the balance of its address. Whoever holds it can
+publish any attestation, naming themselves as payee, so every open bounty that trusts its feed
+policy is at stake until its deadline passes. Rotation is adding a secret version; a running
+instance keeps the mnemonic it already read until it recycles, and bounties locked against the old
+key's policy keep trusting it.
 
 ## Before mainnet
 
-One mnemonic currently serves every network. The key hash is network-independent, so preprod and
-mainnet would share an oracle script and a feed policy id — convenient now, wrong when one of them
-holds real money, and it needs a config change to separate.
+Mainnet is off: `CardanoNetwork.resolve` refuses any network outside `ENABLED`, which is preprod and
+preview, so turning mainnet on is a reviewed code change rather than a config flip.
+
+Mainnet has a key of its own. `PublisherSigner` signs mainnet only with
+`cardano.publisher.mainnet-secret-resource` and never falls back to the testnet mnemonic, so a
+deployment without that secret simply holds no mainnet key. A mainnet secret that holds the testnet
+mnemonic is refused, so copying the old mnemonic into the new secret cannot undo the separation.
+Mainnet therefore gets its own oracle script and feed policy id.
