@@ -2,6 +2,7 @@ package com.trevorism.service
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import groovy.transform.Memoized
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 
@@ -72,6 +73,7 @@ class GoogleSecretManager {
         return response.body()
     }
 
+    @Memoized
     protected HttpClient client() {
         return HttpClient.newBuilder().connectTimeout(TIMEOUT).build()
     }
