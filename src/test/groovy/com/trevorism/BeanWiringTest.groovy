@@ -1,6 +1,7 @@
 package com.trevorism
 
 import com.trevorism.controller.OracleController
+import com.trevorism.service.ClaimReminders
 import com.trevorism.micronaut.TrevorismSecurityRule
 import io.micronaut.context.ApplicationContext
 import org.junit.jupiter.api.Test
@@ -13,6 +14,7 @@ class BeanWiringTest {
     void theOracleControllerAndEverythingUnderItResolve() {
         withContext { ApplicationContext context ->
             assertTrue(context.getBean(OracleController) != null)
+            assertTrue(context.getBean(ClaimReminders) != null)
         }
     }
 

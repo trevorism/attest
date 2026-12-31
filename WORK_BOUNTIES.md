@@ -343,9 +343,11 @@ harness for the settlement path. Then they leave the lock form. Suite attestatio
 
 ### A solver who has not posted a claim
 
-- attest declines, naming the missing claim, and `docket`'s bot posts **one** comment on the solver's
-  own contribution: the amount, the deadline, and the payout line to add.
-  Nothing is posted in a project that has opted out.
+- attest declines, naming the missing claim. When the claim is all that stands between a bounty and
+  payment, attest asks docket to remind the solver, and the `trevorism-bounties` account posts **one**
+  comment on the solver's own contribution: each bounty that can still pay, its deadline, and the
+  payout line to add. docket records the reminder on the item, so it is never repeated, even if
+  deleted. Nothing is posted in a project that has opted out, or in a locked conversation.
 - Once the claim is posted, the solver's "check now", or the hourly reconciliation, settles it.
 - If no valid claim appears before the deadline, the funder can refund. The deadline is the
   funder's promise window; funders who expect slow solvers set longer deadlines.

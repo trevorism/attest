@@ -91,9 +91,23 @@ class WorkBountiesTest {
                 sequence: 1L, observedAt: observedAt)
     }
 
+    static class RecordingReminders extends ClaimReminders {
+        List<List<String>> asked = []
+
+        RecordingReminders() {
+            super(null, null)
+        }
+
+        @Override
+        void remind(String itemId, String networkName) {
+            asked << [itemId, networkName]
+        }
+    }
+
     ScriptedObserver observer = new ScriptedObserver(claimed())
     RecordingPlatform platform = new RecordingPlatform()
-    WorkBounties work = new WorkBounties(observer, platform)
+    RecordingReminders reminders = new RecordingReminders()
+    WorkBounties work = new WorkBounties(observer, platform, reminders)
 
     private WorkOutcome serving(OpenBounty bounty = bounty(), LiveFeed current = null) {
         return work.serve(bounty, current, "preprod", NOW, MIN_LOVELACE)
@@ -157,6 +171,34 @@ class WorkBountiesTest {
         assertTrue(outcome.declined.contains("waits on a payout claim"), outcome.declined)
         assertNull(platform.bootstrapped)
         assertNull(platform.published)
+    }
+
+    @Test
+    void aBountyThatWaitsOnlyOnAClaimHasTheSolverReminded() {
+        observer.answer = claimed(verdict: new PayoutClaimVerdict(null, []))
+
+        serving()
+
+        assertEquals([[ITEM, "preprod"]], reminders.asked)
+    }
+
+    @Test
+    void aClaimedResolutionNeedsNoReminder() {
+        serving()
+
+        assertTrue(reminders.asked.isEmpty())
+    }
+
+    @Test
+    void aBountyThatCouldNotPayEvenWithAClaimHasNobodyReminded() {
+        observer.answer = claimed(verdict: new PayoutClaimVerdict(null, []))
+
+        serving(bounty(expired: true))
+        serving(bounty(lovelace: 1_000_000G))
+        serving(bounty(openedAt: RESOLVED_AT + 1L))
+        serving(bounty(), feedObservedAt(RESOLVED_AT))
+
+        assertTrue(reminders.asked.isEmpty(), "${reminders.asked}")
     }
 
     @Test

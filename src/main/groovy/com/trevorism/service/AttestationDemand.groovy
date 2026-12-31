@@ -42,8 +42,8 @@ class AttestationDemand {
         }
     }
 
-    static String workDeclineReason(OpenBounty bounty, WorkObservation observation, LiveFeed current,
-                                    long nowMillis, BigInteger minLovelace) {
+    static String workDeclineReasonBesidesClaim(OpenBounty bounty, WorkObservation observation, LiveFeed current,
+                                                long nowMillis, BigInteger minLovelace) {
         String bountyName = "${bounty.feedName} / ${bounty.subjectHex}"
         if (bounty.expired || nowMillis >= bounty.deadline) {
             return "${bountyName} expired at ${Instant.ofEpochMilli(bounty.deadline)}, so no attestation can pay it"
@@ -71,11 +71,15 @@ class AttestationDemand {
             return "${bountyName} is already attested: the feed carries the resolution of " +
                     "${Instant.ofEpochMilli(current.observedAt)}"
         }
-        if (!observation.verdict?.claimed) {
-            return "${bountyName} waits on a payout claim: ${observation.ref} was resolved by " +
-                    "${observation.resolution.contribution.ref}, but ${observation.verdict?.summary}"
-        }
         return null
+    }
+
+    static String claimDeclineReason(OpenBounty bounty, WorkObservation observation) {
+        if (observation.verdict?.claimed) {
+            return null
+        }
+        return "${bounty.feedName} / ${bounty.subjectHex} waits on a payout claim: ${observation.ref} was resolved by " +
+                "${observation.resolution.contribution.ref}, but ${observation.verdict?.summary}"
     }
 
     static String declineReason(OpenBounty bounty, SuiteObservation observation, LiveFeed current,

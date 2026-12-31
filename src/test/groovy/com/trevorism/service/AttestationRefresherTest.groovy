@@ -171,7 +171,7 @@ class AttestationRefresherTest {
         List<List> served = []
 
         StubWorkBounties() {
-            super(null, null)
+            super(null, null, null)
         }
 
         @Override
