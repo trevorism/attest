@@ -13,10 +13,12 @@ class WorkBounties {
 
     private final WorkObserver observer
     private final PlatformPublisher platformPublisher
+    private final ClaimReminders claimReminders
 
-    WorkBounties(WorkObserver observer, PlatformPublisher platformPublisher) {
+    WorkBounties(WorkObserver observer, PlatformPublisher platformPublisher, ClaimReminders claimReminders) {
         this.observer = observer
         this.platformPublisher = platformPublisher
+        this.claimReminders = claimReminders
     }
 
     WorkOutcome serve(OpenBounty bounty, LiveFeed current, String networkName, long nowMillis, BigInteger minLovelace) {
@@ -31,9 +33,14 @@ class WorkBounties {
         } catch (Exception e) {
             return WorkOutcome.declinedBecause("${name} could not be observed: ${e.message}")
         }
-        String reason = AttestationDemand.workDeclineReason(bounty, observation, current, nowMillis, minLovelace)
+        String reason = AttestationDemand.workDeclineReasonBesidesClaim(bounty, observation, current, nowMillis, minLovelace)
         if (reason) {
             return WorkOutcome.declinedBecause(reason)
+        }
+        String unclaimed = AttestationDemand.claimDeclineReason(bounty, observation)
+        if (unclaimed) {
+            claimReminders.remind(itemId, networkName)
+            return WorkOutcome.declinedBecause(unclaimed)
         }
         SubmittedTransaction submitted
         try {

@@ -16,7 +16,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue
 class WorkDemandTest {
 
     static String reasonFor(OpenBounty bounty = bounty(), WorkObservation observation = claimed(), LiveFeed current = null) {
-        return AttestationDemand.workDeclineReason(bounty, observation, current, NOW, MIN_LOVELACE)
+        return AttestationDemand.workDeclineReasonBesidesClaim(bounty, observation, current, NOW, MIN_LOVELACE) ?:
+                AttestationDemand.claimDeclineReason(bounty, observation)
     }
 
     static void assertDeclinedBecause(String expected, String reason) {

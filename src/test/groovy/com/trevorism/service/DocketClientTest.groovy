@@ -2,6 +2,7 @@ package com.trevorism.service
 
 import com.trevorism.http.util.HttpResponseBodyException
 import com.trevorism.https.SecureHttpClient
+import com.trevorism.model.WorkReminder
 import com.trevorism.model.WorkResolution
 import org.junit.jupiter.api.Test
 
@@ -21,11 +22,19 @@ class DocketClientTest {
         "body":"payout: addr_test1...","author":"github:583231","createdAt":1798350000000,"editedByOthers":false}]},
         "addedByALaterDocket":"ignored"}"""
 
+    static final String POSTED = """{"itemId":"917267905328938830","contribution":"github:trevorism/attest/pull/57",
+        "posted":true,"commentUrl":"https://github.com/trevorism/attest/pull/57#issuecomment-9","addedLater":1}"""
+
     List<String> requested = []
+    List<String> bodies = []
 
     DocketClient answering(String docketUrl = DOCKET, Closure<String> answer) {
         SecureHttpClient client = [get: { String url ->
             requested << url
+            return answer(url)?.toString()
+        }, post: { String url, String body ->
+            requested << url
+            bodies << body
             return answer(url)?.toString()
         }] as SecureHttpClient
         return new DocketClient(client, docketUrl)
@@ -78,6 +87,42 @@ class DocketClientTest {
     @Test
     void anAnswerThatIsNotAResolutionIsAFailure() {
         assertThrows(IllegalStateException) { answering { "<html>oops</html>" }.resolutionOf("1") }
+    }
+
+    @Test
+    void aReminderIsAskedForWithTheNetworkItsBountiesAreOn() {
+        WorkReminder reminder = answering { POSTED }.remind("917267905328938830", "preprod")
+
+        assertEquals("${DOCKET}/api/item/917267905328938830/reminder".toString(), requested[0])
+        assertEquals('{"network":"preprod"}', bodies[0])
+        assertTrue(reminder.posted)
+        assertEquals("posted https://github.com/trevorism/attest/pull/57#issuecomment-9", reminder.describe())
+    }
+
+    @Test
+    void aSkippedReminderSaysWhy() {
+        WorkReminder reminder = answering { '{"posted":false,"skippedBecause":"its author was already reminded"}' }
+                .remind("1", "preprod")
+
+        assertFalse(reminder.posted)
+        assertEquals("not posted, because its author was already reminded", reminder.describe())
+    }
+
+    @Test
+    void aRefusedReminderIsAFailureThatSaysWhatDocketAnswered() {
+        IllegalStateException thrown = assertThrows(IllegalStateException) { refusing(404).remind("1", "preprod") }
+        assertTrue(thrown.message.contains("404"), thrown.message)
+    }
+
+    @Test
+    void aReminderAnswerThatIsNotAReminderIsAFailure() {
+        assertThrows(IllegalStateException) { answering { "<html>oops</html>" }.remind("1", "preprod") }
+    }
+
+    @Test
+    void withoutADocketUrlNobodyCanBeReminded() {
+        assertThrows(IllegalStateException) { answering("") { POSTED }.remind("1", "preprod") }
+        assertTrue(requested.isEmpty())
     }
 
     @Test
